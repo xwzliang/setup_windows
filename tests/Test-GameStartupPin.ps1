@@ -124,7 +124,12 @@ public class Sleeper {
     & $cmd check 2>&1 | Out-Null
     $ErrorActionPreference = 'Stop'
     if (!$LASTEXITCODE) { throw 'Missing argument succeeded' }
-    Write-Host 'Passed matching and error propagation'
+    Set-Content -LiteralPath $config -Value 'gtav','!gtave'
+    $gtavCheck = & $cmd check gtav -ConfigFile $config
+    if ($LASTEXITCODE -or $gtavCheck -notlike 'pin: GTA5.exe -- * (alias: gtav)') { throw "Bad gtav alias check: $gtavCheck" }
+    $gtaveCheck = & $cmd check GTAVE -ConfigFile $config
+    if ($LASTEXITCODE -or $gtaveCheck -notlike 'skip: !GTA5_Enhanced.exe -- * (alias: gtave)') { throw "Bad gtave alias exclusion: $gtaveCheck" }
+    Write-Host 'Passed matching, alias expansion and error propagation'
     Set-Content -LiteralPath $config -Value $game
     $old = Start-Sleeper $game
     $argsLine = '/d /c ""{0}" watch -ConfigFile "{1}" -PinTimeoutSec 2 -RunSeconds 12"' -f $cmd, $config

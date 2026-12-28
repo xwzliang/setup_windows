@@ -213,8 +213,9 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 | `game_startup_pin.cmd` | Entry point: `install` (default), `remove`, `status` for the generic watcher. |
 | `game_startup_pin/GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
 | `game_startup_pin/GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
-| `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches and exclusions. |
-| `gta_v_setup.cmd` | Entry point: `install` (default), `remove`, `status` for the GTA V launcher, centring autostart and pin rule. |
+| `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches (including aliases), and exclusions. |
+| `game_startup_pin/program_aliases.json` | Shared program aliases (`gtav`, `gtave`) and their default paths/settings. |
+| `gta_v_setup.cmd` | Entry point: `install` (default), `remove`, `status` for `gtave` (default) or `gtav`. |
 | `gta_v/Setup-GTAV.ps1` | Writes the Startup/Desktop `.vbs` launchers and restarts the centring watcher. |
 | `gta_v/Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
 | `gta_v/Launch-GTAV.ps1` | Snapshot → launch → pin → release → popup on failure. |
@@ -226,14 +227,15 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 .\game_startup_pin.cmd status     # watch list, autostart, running watcher, last log lines
 .\game_startup_pin.cmd remove     # stop watcher, delete autostart
 
-.\gta_v_setup.cmd                 # install GTA V launcher + centring + pin rule
-.\gta_v_setup.cmd status
-.\gta_v_setup.cmd remove          # removes the desktop launcher and centring autostart
-.\gta_v_setup.cmd install "D:\Games\Grand Theft Auto V Enhanced"   # custom install folder
+.\gta_v_setup.cmd                 # install gtave launcher + centring + pin rule
+.\gta_v_setup.cmd install gtav    # install gtav launcher + centring + pin rule
+.\gta_v_setup.cmd status gtav
+.\gta_v_setup.cmd remove gtave    # removes the desktop launcher and centring autostart
+.\gta_v_setup.cmd install gtave "D:\Games\Grand Theft Auto V Enhanced"   # custom install folder
 ```
 
-Preview a rule with `.\game_startup_pin.cmd check "C:\Games\Title\Title.exe"`.
-Add an explicit name or path to `game_startup_pin/pinned_games.txt` for games outside known folders.
+Preview a rule with `.\game_startup_pin.cmd check gtave` (or `gtav`, or a full path).
+Add an explicit name, alias, or path to `game_startup_pin/pinned_games.txt` for games outside known folders.
 
 ## Verification (2026-12-28, 8 vCPU, unpinned launch path)
 
@@ -294,6 +296,5 @@ The watcher uses Windows PowerShell 5.1 and compiles a small C# helper at startu
 - The original `Grand Theft Auto V Enhanced.lnk` works again because the
   watcher pins any launch; the desktop `GTA V (Centered).vbs` adds the state
   snapshot and the failure popup.
-- `gta_v_setup.cmd` assumes the game is in
-  `C:\Games\Grand Theft Auto V Enhanced` unless a folder is
-  passed as the second argument.
+- `gta_v_setup.cmd` defaults to `gtave` (`C:\Games\Grand Theft Auto V Enhanced`)
+  and accepts `gtav` (`C:\Games\Grand Theft Auto V`) or a custom folder path.

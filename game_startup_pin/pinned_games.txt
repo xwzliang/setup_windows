@@ -1,11 +1,14 @@
-# Reloaded automatically. Use game_startup_pin.cmd check "D:\Games\Title\Title.exe"
+# Reloaded automatically. Use game_startup_pin.cmd check gtav (or gtave, or a full path)
 # to see the matching rule without starting a game.
 #
 # @auto covers common game libraries and drive-root Games folders, including
 # C:\Games and C:\games. Matching is case-insensitive and includes subfolders.
-# Comment it out for explicit rules only. One name or full path pattern per line.
+# Comment it out for explicit rules only. One name, alias (see program_aliases.json),
+# or full path pattern per line.
 # ! exclusions win over explicit rules, which win over automatic detection.
 # Examples:
+#   gtav
+#   !gtave
 #   MyGame.exe
 #   D:\Custom Library\*\*-Win64-Shipping.exe
 #   !SomeGame.exe

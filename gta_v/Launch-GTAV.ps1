@@ -1,19 +1,23 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Launches GTA V Enhanced reliably: snapshots state, starts the game, pins it to
-CPU 0 while it initialises and releases the pin when the window appears.
+Launches GTA V or GTA V Enhanced reliably: snapshots state, starts the game,
+pins it to one CPU while it initialises and releases the pin when the window appears.
 
 .DESCRIPTION
-Used by the desktop "GTA V (Centered).vbs" shortcut written by gta_v_setup.cmd.
+Accepts program aliases defined in game_startup_pin\program_aliases.json
+(for example: gtav, gtave). Defaults to gtave.
+
+Used by the desktop launcher shortcut written by gta_v_setup.cmd.
 The generic GameStartupPin watcher does the same pin for every launch path;
 this launcher additionally snapshots settings/saves before each start, cleans
 up a stuck leftover process, and shows a popup if the game still does not start.
 
-Log: %LOCALAPPDATA%\GTAV_Tools\launch.log
-Snapshots: %USERPROFILE%\GTAV_state_backups\auto\<timestamp>\ (keeps the last 5)
+Log: %LOCALAPPDATA%\GTAV_Tools\launch.log (gtave) or GTAV_Tools\gtav\launch.log (gtav)
+Snapshots: %USERPROFILE%\GTAV_state_backups\... (keeps the last 5)
 #>
 param(
+    [string]$Game = 'gtave',
     [int]$WindowTimeoutSec = 90,
     [int]$PinReleaseDelaySec = 3,
     [int]$ReleaseWorkingSetMB = 1800,
@@ -21,13 +25,33 @@ param(
     [int]$PostWindowMaxPinSec = 90,
     [switch]$NoPopup,
     [switch]$SkipLaunch,
-    [string]$GameDir = 'C:\Games\Grand Theft Auto V Enhanced'
+    [string]$GameDir
 )
 
 $ErrorActionPreference = 'Continue'
-$GameExe  = Join-Path $GameDir 'PlayGTAV.exe'
-$LogFile  = Join-Path $env:LOCALAPPDATA 'GTAV_Tools\launch.log'
-$BackupRoot = Join-Path $env:USERPROFILE 'GTAV_state_backups\auto'
+$RepoRoot = Split-Path $PSScriptRoot -Parent
+$AliasFile = Join-Path $RepoRoot 'game_startup_pin\program_aliases.json'
+if (-not (Test-Path -LiteralPath $AliasFile)) { throw "Missing alias file: $AliasFile" }
+$rawAliases = Get-Content -LiteralPath $AliasFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$Aliases = @{}
+foreach ($prop in $rawAliases.PSObject.Properties) {
+    $Aliases[$prop.Name.ToLowerInvariant()] = $prop.Value
+}
+$GameKey = $Game.Trim().ToLowerInvariant()
+if (-not $Aliases.ContainsKey($GameKey)) {
+    throw "Unknown alias '$Game'. Valid aliases: $(($Aliases.Keys | Sort-Object) -join ', ')."
+}
+$Profile         = $Aliases[$GameKey]
+$DisplayName     = $Profile.displayName
+$ProcessName     = $Profile.processName
+$LauncherProcess = $Profile.launcherProcess
+$LauncherFile    = $Profile.launcher
+if (-not $GameDir) { $GameDir = $Profile.gameDir }
+$GameExe         = Join-Path $GameDir $LauncherFile
+$LogFile         = Join-Path $env:LOCALAPPDATA (Join-Path $Profile.logSubdir 'launch.log')
+$BackupRoot      = Join-Path $env:USERPROFILE $Profile.backupSubdir
+$DocsDir         = Join-Path $env:USERPROFILE (Join-Path 'Documents' $Profile.docsSubdir)
+$EmuDir          = $Profile.emuDir
 
 function Log([string]$msg) {
     $dir = Split-Path $LogFile -Parent
@@ -47,13 +71,14 @@ function Test-StartupWatcher {
 }
 
 function Get-GameWindowProcess {
-    Get-Process -Name 'GTA5_Enhanced' -ErrorAction SilentlyContinue | Where-Object {
+    Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Where-Object {
         try { $_.Refresh(); $_.MainWindowHandle -ne 0 } catch { $false }
     }
 }
 
 function Stop-Game {
-    foreach ($n in 'GTA5_Enhanced', 'PlayGTAV') {
+    foreach ($n in $ProcessName, $LauncherProcess) {
+        if (-not $n) { continue }
         Get-Process -Name $n -ErrorAction SilentlyContinue | ForEach-Object {
             $id = $_.Id
             try { Stop-Process -Id $id -Force -ErrorAction Stop; Log "killed $n pid=$id" }
@@ -78,17 +103,15 @@ function Backup-State {
         $dst = Join-Path $BackupRoot (Get-Date -Format 'yyyyMMdd_HHmmss')
         New-Item -ItemType Directory -Path $dst -Force | Out-Null
 
-        $docs = Join-Path $env:USERPROFILE 'Documents\Rockstar Games\GTAV Enhanced'
-        $emu  = 'C:\Users\Public\Documents\Socialclub\RUNE\GTAV Enhanced\101001101010'
-
-        if (Test-Path (Join-Path $docs 'settings.xml')) {
-            Copy-Item -LiteralPath (Join-Path $docs 'settings.xml') -Destination (Join-Path $dst 'settings.xml') -Force -ErrorAction SilentlyContinue
+        if ($DocsDir -and (Test-Path (Join-Path $DocsDir 'settings.xml'))) {
+            Copy-Item -LiteralPath (Join-Path $DocsDir 'settings.xml') -Destination (Join-Path $dst 'settings.xml') -Force -ErrorAction SilentlyContinue
         }
-        if (Test-Path (Join-Path $docs 'Profiles')) {
-            Copy-Item -LiteralPath (Join-Path $docs 'Profiles') -Destination (Join-Path $dst 'Profiles') -Recurse -Force -ErrorAction SilentlyContinue
+        if ($DocsDir -and (Test-Path (Join-Path $DocsDir 'Profiles'))) {
+            Copy-Item -LiteralPath (Join-Path $DocsDir 'Profiles') -Destination (Join-Path $dst 'Profiles') -Recurse -Force -ErrorAction SilentlyContinue
         }
-        if (Test-Path $emu) {
-            Copy-Item -LiteralPath $emu -Destination (Join-Path $dst 'emu_101001101010') -Recurse -Force -ErrorAction SilentlyContinue
+        if ($EmuDir -and (Test-Path $EmuDir)) {
+            $emuLeaf = Split-Path $EmuDir -Leaf
+            Copy-Item -LiteralPath $EmuDir -Destination (Join-Path $dst "emu_$emuLeaf") -Recurse -Force -ErrorAction SilentlyContinue
         }
 
         Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
@@ -101,11 +124,11 @@ function Backup-State {
     }
 }
 
-Log '--- launcher start'
+Log "--- launcher start ($GameKey)"
 
 if (Get-GameWindowProcess) { Log 'game already running with a window -> nothing to do'; return }
 
-$leftovers = Get-Process -Name 'GTA5_Enhanced', 'PlayGTAV' -ErrorAction SilentlyContinue
+$leftovers = Get-Process -Name $ProcessName, $LauncherProcess -ErrorAction SilentlyContinue
 if ($leftovers) { Log 'stuck leftovers found -> cleaning'; Stop-Game; Start-Sleep -Milliseconds 800 }
 
 if ($SkipLaunch) { Log 'SkipLaunch set -> done'; return }
@@ -114,7 +137,7 @@ Backup-State
 
 try {
     Start-Process -FilePath $GameExe -WorkingDirectory $GameDir
-    Log 'started PlayGTAV.exe'
+    Log "started $LauncherFile"
 } catch {
     Log ('start failed: ' + $_.Exception.Message)
 }
@@ -125,7 +148,7 @@ $managed = Test-StartupWatcher
 $pinned = $false
 $pinDeadline = (Get-Date).AddSeconds(30)
 while (!$managed -and (Get-Date) -lt $pinDeadline) {
-    $g = Get-Process -Name 'GTA5_Enhanced' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $g = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($g) {
         try {
             $original = $g.ProcessorAffinity
@@ -134,7 +157,7 @@ while (!$managed -and (Get-Date) -lt $pinDeadline) {
             if (!$bits -or $single -eq $original) { break }
             $g.ProcessorAffinity = $single
             $pinned = $true
-            Log "backup pin on GTA5_Enhanced pid=$($g.Id) mask=$single"
+            Log "backup pin on $ProcessName pid=$($g.Id) mask=$single"
         } catch {
             Log ('backup pin failed: ' + $_.Exception.Message)
         }
@@ -180,11 +203,11 @@ Stop-Game
 
 if (-not $NoPopup) {
     try {
-        $msg = "GTA V did not start.`n`n" +
+        $msg = "$DisplayName did not start.`n`n" +
                "Run game_startup_pin.cmd status to check the startup-pin watcher,`n" +
                "or restart Windows once and try again.`n`n" +
                "Your settings and saves are kept in $BackupRoot"
         $sh = New-Object -ComObject WScript.Shell
-        $sh.Popup($msg, 30, 'GTA V', 48) | Out-Null
+        $sh.Popup($msg, 30, $DisplayName, 48) | Out-Null
     } catch { }
 }

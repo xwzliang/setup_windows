@@ -15,11 +15,18 @@ PowerShell scripts for you.
 | `.\keyboard_setup.cmd mac` | Set up the Mac keyboard layout instead. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
 | `.\game_startup_pin.cmd` | Start the game watcher now and at login. Run again after updating its code. |
-| `.\game_startup_pin.cmd check "C:\Games\Title\Title.exe"` | Preview the matching rule without launching the game. |
+| `.\game_startup_pin.cmd check gtav` | Preview the matching rule using an alias (`gtav`, `gtave`) or a full executable path. |
 | `.\game_startup_pin.cmd status` | Show the watch list and whether the watcher is running. |
 | `.\game_startup_pin.cmd remove` | Stop the watcher and delete its logon autostart. |
-| `.\gta_v_setup.cmd` | Set up the GTA V Enhanced centred launcher, centring watcher and startup-pin rule. |
-| `.\gta_v_setup.cmd remove` | Remove the GTA V desktop launcher and centring autostart. |
+| `.\gta_v_setup.cmd` | Set up GTA V Enhanced (`gtave`, default): centred launcher, centring watcher and startup-pin rule. |
+| `.\gta_v_setup.cmd install gtav` | Set up GTA V (`gtav`) instead (or run `.\gta_v_setup.cmd gtav`). |
+| `.\gta_v_setup.cmd status gtav` | Check status for `gtav` or `gtave`. |
+| `.\gta_v_setup.cmd remove gtave` | Remove the desktop launcher and centring autostart for `gtave` (or `gtav`). |
+
+Program aliases (`gtav`, `gtave`) are defined in
+[game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json)
+and can be used in `game_startup_pin.cmd check`, `pinned_games.txt`
+(including `!gtav` / `!gtave`), and `gta_v_setup.cmd`.
 
 Supporting scripts and config files are grouped under `game_startup_pin/`,
 `gta_v/`, `keyboard/`, `docs/`, and `tests/`.

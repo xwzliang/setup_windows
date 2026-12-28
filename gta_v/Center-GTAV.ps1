@@ -17,16 +17,34 @@ of the primary monitor with SetWindowPos.
 Installed by gta_v_setup.cmd. Log: %LOCALAPPDATA%\GTAV_Tools\center.log
 #>
 param(
+    [string]$Game = 'gtave',
     [switch]$Launch,
     [switch]$Forever,
     [switch]$Once,
-    [string]$TargetClass = 'sgaWindow',
-    [string]$TargetProcess = 'GTA5_Enhanced',
-    [string]$GameExe = 'C:\Games\Grand Theft Auto V Enhanced\PlayGTAV.exe',
-    [string]$LogFile = "$env:LOCALAPPDATA\GTAV_Tools\center.log"
+    [string]$TargetClass,
+    [string]$TargetProcess,
+    [string]$GameExe,
+    [string]$LogFile
 )
 
 $ErrorActionPreference = 'Stop'
+$RepoRoot = Split-Path $PSScriptRoot -Parent
+$AliasFile = Join-Path $RepoRoot 'game_startup_pin\program_aliases.json'
+if (-not (Test-Path -LiteralPath $AliasFile)) { throw "Missing alias file: $AliasFile" }
+$rawAliases = Get-Content -LiteralPath $AliasFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$Aliases = @{}
+foreach ($prop in $rawAliases.PSObject.Properties) {
+    $Aliases[$prop.Name.ToLowerInvariant()] = $prop.Value
+}
+$GameKey = $Game.Trim().ToLowerInvariant()
+if (-not $Aliases.ContainsKey($GameKey)) {
+    throw "Unknown alias '$Game'. Valid aliases: $(($Aliases.Keys | Sort-Object) -join ', ')."
+}
+$Profile = $Aliases[$GameKey]
+if (-not $PSBoundParameters.ContainsKey('TargetClass')) { $TargetClass = $Profile.windowClass }
+if (-not $TargetProcess) { $TargetProcess = $Profile.processName }
+if (-not $GameExe) { $GameExe = Join-Path $Profile.gameDir $Profile.launcher }
+if (-not $LogFile) { $LogFile = Join-Path $env:LOCALAPPDATA (Join-Path $Profile.logSubdir 'center.log') }
 
 $cs = @'
 using System;

@@ -17,6 +17,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
+$AliasFile = Join-Path $PSScriptRoot 'program_aliases.json'
 $LogFile = Join-Path $env:LOCALAPPDATA 'GameStartupPin\startup-pin.log'
 $AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
 $Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
@@ -33,14 +34,31 @@ function Write-Log([string]$msg) {
     } catch { }
 }
 
+function Read-Aliases {
+    if (!(Test-Path -LiteralPath $AliasFile)) { return @{} }
+    $raw = Get-Content -LiteralPath $AliasFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $map = @{}
+    foreach ($prop in $raw.PSObject.Properties) {
+        $map[$prop.Name.ToLowerInvariant()] = $prop.Value
+    }
+    return $map
+}
+
+function Expand-AliasPattern([string]$pattern, $aliases) {
+    $key = $pattern.Trim().ToLowerInvariant()
+    if ($aliases.ContainsKey($key)) { return $aliases[$key].exe }
+    return $pattern
+}
+
 function Read-Rules {
+    $aliases = Read-Aliases
     $rules = @{ Auto = $false; Include = @(); Exclude = @() }
     foreach ($line in [IO.File]::ReadAllLines($ConfigFile)) {
         $text = $line.Trim().Replace('/', '\')
         if (!$text -or $text.StartsWith('#')) { continue }
         if ($text -eq '@auto') { $rules.Auto = $true; continue }
-        if ($text.StartsWith('!')) { $rules.Exclude += $text.Substring(1).Trim() }
-        else { $rules.Include += $text }
+        if ($text.StartsWith('!')) { $rules.Exclude += (Expand-AliasPattern $text.Substring(1).Trim() $aliases) }
+        else { $rules.Include += (Expand-AliasPattern $text $aliases) }
     }
     return $rules
 }
@@ -296,7 +314,16 @@ switch ($Action) {
     'status'  { Invoke-Status }
     'watch'   { Invoke-Watch }
     'check'   {
-        if (!$Path) { throw 'Usage: game_startup_pin.cmd check "C:\Games\Title\Game.exe"' }
-        Write-Host "$(Get-GameRule (Read-Rules) $Path) -- $Path"
+        if (!$Path) { throw 'Usage: game_startup_pin.cmd check <alias|"C:\Games\Title\Game.exe">' }
+        $aliases = Read-Aliases
+        $key = $Path.Trim().ToLowerInvariant()
+        $target = $Path
+        $note = ''
+        if ($aliases.ContainsKey($key)) {
+            $entry = $aliases[$key]
+            $target = Join-Path $entry.gameDir $entry.exe
+            $note = " (alias: $key)"
+        }
+        Write-Host "$(Get-GameRule (Read-Rules) $target) -- $target$note"
     }
 }
