@@ -1,5 +1,7 @@
 {
   "description": "Rename this PC without restarting Windows.",
+  "aliases": ["rename_hostname.cmd", "computer name", "device name", "Rename-Computer"],
+  "examples": ["setup.cmd configure hostname -Hostname DEV-PC"],
   "configure": "Configure-Hostname.ps1",
   "supportsPreview": true,
   "parameters": ["Hostname"]

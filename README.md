@@ -1,5 +1,28 @@
 # setup_windows
 
+## Find a setup task
+
+Use `.\setup.cmd list` to browse the catalog, `.\setup.cmd search TERM`
+to find a feature, and `.\setup.cmd show NAME` for command examples.
+
+```powershell
+.\setup.cmd search ctrl
+.\setup.cmd search "computer name"
+.\setup.cmd search emacs
+.\setup.cmd search "pin status"
+.\setup.cmd show game
+```
+
+Search matches text anywhere in a package manifest, including descriptions,
+app names, aliases, source paths and examples. It ignores case and treats
+wildcards literally. Append `-Json` to `list` or `search` for a JSON array.
+Search returns exit code 1 when there are no matches.
+
+Commands through `setup.cmd` preview changes until you add `-Apply`.
+Search and previews run locally without installing anything.
+
+## Choose a keyboard layout
+
 Run `.\keyboard_setup.cmd` in PowerShell or Command Prompt to choose a
 keyboard layout. Press **Enter** for the Windows/Ctrl swap, or type a
 number or name. To skip the prompt, use the command in the last column.
@@ -79,6 +102,9 @@ Scoop, downloading files or changing settings.
 .\setup.cmd install keyboard -Apply
 .\setup.cmd configure keyboard mac -Apply
 .\setup.cmd setup workstation -Apply
+.\setup.cmd run game list -Apply
+.\setup.cmd run game check "C:\Games\Example\Example.exe"
+.\setup.cmd run wsl
 ```
 
 `install` ensures the required apps are available. `configure` assumes
@@ -86,9 +112,18 @@ they are already installed. `setup` runs both phases in order and stops
 on failure. Use `-HomeDirectory PATH` to override the dotfiles home or
 `-StartupDirectory PATH` to save keyboard shortcuts in an existing folder.
 
+Use `run` for standalone workflows. `.\setup.cmd run game` accepts the
+arguments documented for `game.cmd`, including `pin status` and `list`.
+For example, `.\setup.cmd run game gtav -Apply` starts the game. To enable
+Windows Subsystem for Linux, run `.\setup.cmd run wsl -Apply` from an
+administrator terminal. Neither workflow runs during workstation setup.
+
 Each folder under [packages/](packages/) has a `package.json` manifest.
 Use `install` for Scoop app names and `configure` for a script in that
-folder. The [workstation profile](packages/workstation/package.json)
+folder. Use `run` for a dedicated root command and set `arguments` to true
+if it expects arguments. Include searchable aliases, keywords, source
+paths and `setup.cmd` examples in the manifest.
+The [workstation profile](packages/workstation/package.json)
 combines the dotfiles and keyboard packages using `includes` and lists
 the remaining apps and additional buckets. Edit that profile to change
 the full install. Shared planning and Scoop logic live under

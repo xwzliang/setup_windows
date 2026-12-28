@@ -1,34 +1,67 @@
 [CmdletBinding(PositionalBinding=$false)]
 param(
-    [Parameter(Position=0)][ValidateSet('list', 'show', 'install', 'configure', 'setup')]
+    [Parameter(Position=0)][ValidateSet('list', 'search', 'show', 'install', 'configure', 'setup', 'run')]
     [string]$Action = 'list',
     [Parameter(Position=1)][string]$Package,
-    [Parameter(Position=2)][ValidateSet('win', 'alt', 'mac', 'default')][string]$Layout = 'win',
+    [Parameter(Position=2, ValueFromRemainingArguments)][string[]]$Arguments,
+    [ValidateSet('win', 'alt', 'mac', 'default')][string]$Layout = 'win',
     [ValidateNotNullOrEmpty()][string]$Hostname,
     [ValidateNotNullOrEmpty()][string]$HomeDirectory = $HOME,
     [ValidateNotNullOrEmpty()][string]$StartupDirectory,
-    [switch]$Apply
+    [switch]$Apply,
+    [Alias('-json')][switch]$Json
 )
 $ErrorActionPreference = 'Stop'
-$catalog = Join-Path $PSScriptRoot '..\packages'
+. "$PSScriptRoot\Catalog.ps1"
 
-function Read-Package([string]$Name) {
-    if ($Name -notmatch '^[a-z0-9_-]+$') { throw "Invalid package name '$Name'." }
-    $manifest = Join-Path $catalog "$Name\package.json"
-    if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw "Unknown package '$Name'." }
-    Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-}
+if ($Action -in 'list', 'search') {
+    if ($Action -eq 'list' -and $Package) { throw 'Usage: setup.cmd list [-Json]' }
+    $query = ("$Package " + ($Arguments -join ' ')).Trim().Replace('\', '/')
+    if ($Action -eq 'search' -and !$query) { throw 'Usage: setup.cmd search TERM [-Json]' }
 
-if ($Action -eq 'list') {
-    Get-ChildItem -LiteralPath $catalog -Directory | ForEach-Object {
-        "$($_.Name) - $((Read-Package $_.Name).description)"
-    }
+    $items = @(Find-SetupPackage $query)
+    if ($Json) { ConvertTo-Json -InputObject $items -Depth 20 }
+    else { Show-SetupCatalog $items $query }
+    if (!$items.Count) { exit 1 }
     return
 }
-if (!$Package) { throw 'Usage: setup.cmd list | show|install|configure|setup NAME [-Apply]' }
+if ($Json) { throw 'Use -Json with list or search.' }
+if (!$Package) { throw 'Usage: setup.cmd list | search TERM | show|install|configure|setup|run NAME [-Apply]' }
 
 # Resolve the entire plan before making changes. Profiles include leaf packages.
 $root = Read-Package $Package
+if ($Action -eq 'show') {
+    Write-Output "$Package - $($root.description)"
+    foreach ($example in $root.examples) { Write-Output "  $example" }
+    $Apply = $false
+}
+if ($Action -eq 'run' -or $root.run) {
+    if (!$root.run) { throw "No run command for $Package. Use setup.cmd show $Package." }
+    if ($Action -eq 'show') {
+        Write-Output 'Add -Apply to execute a command.'
+        return
+    }
+    if ($Action -ne 'run') { throw "Use setup.cmd run $Package. See setup.cmd show $Package for examples." }
+    foreach ($key in 'Layout', 'Hostname', 'HomeDirectory', 'StartupDirectory') {
+        if ($PSBoundParameters.ContainsKey($key)) { throw "$key does not apply to run $Package." }
+    }
+    if ($Arguments -and !$root.arguments) { throw "$Package takes no arguments." }
+    if ($root.arguments -and !$Arguments) { throw "Missing arguments. See setup.cmd show $Package." }
+    $entry = Join-Path (Split-Path $PSScriptRoot -Parent) $root.run
+    if (!(Test-Path -LiteralPath $entry -PathType Leaf)) { throw "Missing $entry" }
+    if (!$Apply) {
+        $command = (@($root.run) + $Arguments) -join ' '
+        Write-Output "Preview only. Add -Apply to run $($command.Trim())"
+        return
+    }
+    & $entry @Arguments
+    exit $LASTEXITCODE
+}
+if ($Arguments) {
+    if ($Arguments.Count -ne 1 -or $PSBoundParameters.ContainsKey('Layout')) { throw 'Expected one layout.' }
+    $Layout = $Arguments[0]
+    $PSBoundParameters['Layout'] = $Layout
+}
 if ($Layout -eq 'default') { $Layout = 'win' }
 $parameters = @{
     Layout = $Layout
@@ -61,10 +94,6 @@ foreach ($name in $names) {
             SupportsPreview = $item.supportsPreview
         }
     }
-}
-if ($Action -eq 'show') {
-    Write-Output "$Package - $($root.description)"
-    $Apply = $false
 }
 if ($Action -eq 'configure') { $apps = @(); $buckets = @{} }
 foreach ($key in $parameters.Keys) {

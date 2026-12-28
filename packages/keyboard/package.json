@@ -1,5 +1,9 @@
 {
   "description": "Start a keyboard layout and add it to Startup.",
+  "aliases": ["keyboard_setup.cmd", "scoop_install.cmd keyboard", "ahk", "hotkeys"],
+  "keywords": ["Windows key", "Ctrl", "Control", "Alt", "Command", "Caps Lock", "Escape", "swap", "remap", "shortcuts"],
+  "sources": ["keyboard/keyboard_setup_win.ahk", "keyboard/keyboard_setup.ahk", "keyboard/keyboard_setup_mac_keyboard.ahk", "Select-Layout.ps1"],
+  "examples": ["setup.cmd setup keyboard win", "setup.cmd setup keyboard alt", "setup.cmd setup keyboard mac"],
   "install": ["autohotkey"],
   "configure": "Configure-Keyboard.ps1",
   "parameters": ["Layout", "StartupDirectory"]

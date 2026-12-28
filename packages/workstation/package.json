@@ -1,5 +1,8 @@
 {
   "description": "Install desktop apps, agent instructions and keyboard shortcuts.",
+  "aliases": ["setup_windows.cmd", "scoop_install.cmd"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "examples": ["setup.cmd install workstation", "setup.cmd setup workstation"],
   "includes": ["dotfiles", "keyboard"],
   "buckets": {
     "wsl": "https://git.irs.sh/KNOXDEV/wsl"

@@ -39,6 +39,47 @@ function Invoke-Entry([string]$Name, [string[]]$Arguments, [switch]$ExpectFailur
     return $output
 }
 
+function Test-Catalog {
+    $catalog = Invoke-Entry setup @('list', '-Json')
+    $items = $catalog | ConvertFrom-Json
+    foreach ($cmd in Get-ChildItem -LiteralPath $repo -Filter '*.cmd' -File) {
+        if ($cmd.Name -ne 'setup.cmd') {
+            Assert-Setup ($catalog.Contains($cmd.Name)) "Missing setup integration for $($cmd.Name)"
+        }
+    }
+    foreach ($item in $items) {
+        $matches = Invoke-Entry setup @('search', $item.name, '-Json') | ConvertFrom-Json
+        Assert-Setup ($item.name -in $matches.name) "Cannot find $($item.name)"
+        Assert-Setup ($item.configure -or $item.install -or $item.run) "No action for $($item.name)"
+    }
+    foreach ($case in @{
+        'AuToHoTkEy' = 'keyboard'
+        'computer name' = 'hostname'
+        'install_dotfiles.cmd' = 'dotfiles'
+        'emacs' = 'workstation'
+        'Windows Subsystem' = 'wsl'
+        'game_startup_pin\GameStartupPin.ps1' = 'game'
+    }.GetEnumerator()) {
+        $found = Invoke-Entry setup @('search', $case.Key)
+        Assert-Setup ($found.Contains("$($case.Value) - ")) "Search failed for $($case.Key)"
+    }
+    $found = Invoke-Entry setup @('search', 'pin', 'status')
+    Assert-Setup ($found.Contains('setup.cmd run game pin status')) 'Missing workflow example'
+    $null = Invoke-Entry setup search -ExpectFailure
+    $none = Invoke-Entry setup @('search', '*') -ExpectFailure
+    Assert-Setup ($none -match 'Matches: 0') 'Search should treat wildcards literally'
+    $preview = Invoke-Entry setup @('run', 'wsl')
+    Assert-Setup ($preview -match 'Preview only.*enable_wsl.cmd') 'Missing WSL preview'
+    $preview = Invoke-Entry setup @('run', 'game', 'pin', 'status')
+    Assert-Setup ($preview -match 'Preview only.*game.cmd pin status') 'Missing game preview'
+    $null = Invoke-Entry setup @('run', 'keyboard') -ExpectFailure
+    $null = Invoke-Entry setup @('run', 'game', 'pin', 'invalid', '-Apply') -ExpectFailure
+    $path = 'C:\Games\Setup Test\Example.exe'
+    $check = Invoke-Entry setup @('run', 'game', 'check', $path, '-Apply')
+    Assert-Setup ($check.Contains($path)) 'Game path was not forwarded intact'
+    Write-Host 'Passed catalog coverage, search and explicit workflow checks'
+}
+
 function Test-Hostname {
     $active = [Environment]::MachineName
     $status = Invoke-Entry rename_hostname
@@ -154,6 +195,7 @@ else { 'dotfiles' | Add-Content $env:Calls }
     Test-HostnameApply
     $env:PSExecutionPolicyPreference = 'Restricted'
     Assert-Setup ((Get-ExecutionPolicy) -eq 'Restricted') 'Expected a restricted parent'
+    Test-Catalog
     $list = Invoke-Entry setup list
     Assert-Setup ($list -match 'keyboard' -and $list -match 'workstation' -and $list -match 'hostname') 'Missing package'
     Test-Hostname

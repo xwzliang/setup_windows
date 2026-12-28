@@ -1,5 +1,15 @@
 # Windows setup scripts
 
+- Integrate every user-facing feature into `setup.cmd` in the same change.
+  Register it in `packages/<name>/package.json` as an install, configuration
+  or explicit workflow. Dedicated `.cmd` shortcuts may remain available.
+- Make every feature discoverable through `setup.cmd search TERM`.
+  Include descriptive names, aliases, command examples, source paths and
+  useful keywords in manifests so users can find each feature and its
+  options without knowing the package name.
+- Document the `setup.cmd` invocation and test discovery, preview and
+  execution through it. Keep changes opt-in with `-Apply`. Listing,
+  searching and showing packages must never apply changes.
 - Use a `.cmd` file as the entry point for every user-facing task, whether
   the user starts it from Command Prompt or PowerShell.
 - Keep or add `.ps1` files for implementation logic when useful. Always

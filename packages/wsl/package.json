@@ -1,0 +1,6 @@
+{
+  "description": "Enable Windows Subsystem for Linux from an administrator terminal.",
+  "run": "enable_wsl.cmd",
+  "keywords": ["WSL", "DISM", "optional feature"],
+  "examples": ["setup.cmd run wsl"]
+}
