@@ -183,7 +183,7 @@ them to the centre of the **primary** monitor with `SetWindowPos`
 
 ### 3. Centred launcher with state snapshots
 
-The desktop shortcut **GTA V (Centered).vbs** (written by `gta_v_setup.cmd`)
+The desktop shortcut **GTA V (Centered).vbs** (written by `game.cmd install gtave`)
 runs `Launch-GTAV.ps1`, which:
 
 - exits if the game already has a window; kills stuck leftovers otherwise,
@@ -217,8 +217,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 | `game_startup_pin/GameAliases.ps1` | Shared alias loader and executable auto-discovery. |
 | `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches (including aliases), and exclusions. |
 | `game_startup_pin/program_aliases.json` | Shared program aliases (`gtav`, `gtave`, or folder name / full path strings). |
-| `gta_v_setup.cmd` | Legacy entry point defaulting to `install gtave`. |
-| `gta_v/Setup-GTAV.ps1` | Writes the Startup/Desktop `.vbs` launchers and restarts the centring watcher. |
+| `gta_v/Setup-GTAV.ps1` | Implements `game.cmd` actions (`start`, `list`, `check`, `install`, `status`, `remove`). |
 | `gta_v/Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
 | `gta_v/Launch-GTAV.ps1` | Snapshot → launch → pin → release → popup on failure. |
 
@@ -300,5 +299,6 @@ The watcher uses Windows PowerShell 5.1 and compiles a small C# helper at startu
 - The original `Grand Theft Auto V Enhanced.lnk` works again because the
   watcher pins any launch; the desktop `GTA V (Centered).vbs` adds the state
   snapshot and the failure popup.
-- `gta_v_setup.cmd` defaults to `gtave` (`C:\Games\Grand Theft Auto V Enhanced`)
-  and accepts `gtav` (`C:\Games\Grand Theft Auto V`) or a custom folder path.
+- `game.cmd` accepts any alias defined in `game_startup_pin/program_aliases.json`
+  (including `gtave` at `C:\Games\Grand Theft Auto V Enhanced` and `gtav` at
+  `C:\Games\Grand Theft Auto V`), or a custom folder path override.

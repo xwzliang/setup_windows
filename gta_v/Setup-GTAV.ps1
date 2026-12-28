@@ -4,7 +4,7 @@
 Manages and starts games configured in game_startup_pin\program_aliases.json.
 
 .DESCRIPTION
-Use game.cmd (default action: start) or gta_v_setup.cmd (default action: install).
+Use game.cmd (default action: start).
 
 Aliases can be a simple folder name under C:\Games, a full path to a folder or
 .exe, or an object with custom overrides (like gtav and gtave).
@@ -97,7 +97,7 @@ if ($Game) {
 } elseif ($ActionKey -in $ValidActions) {
     $GameKey = 'gtave'
 } elseif ($Aliases.ContainsKey($ActionKey)) {
-    # Allow: game.cmd gtav ["D:\Custom\Dir"]  or  gta_v_setup.cmd gtav ["D:\Custom\Dir"]
+    # Allow: game.cmd gtav ["D:\Custom\Dir"]
     if ($Target -and -not $GameDir) { $GameDir = $Target; $Target = $null }
     $GameKey = $ActionKey
     $ActionKey = $DefaultAction

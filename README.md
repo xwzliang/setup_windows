@@ -24,7 +24,6 @@ PowerShell scripts for you.
 | `.\game_startup_pin.cmd check gtav` | Preview the matching rule using an alias (`gtav`, `gtave`) or a full executable path. |
 | `.\game_startup_pin.cmd status` | Show the watch list and whether the watcher is running. |
 | `.\game_startup_pin.cmd remove` | Stop the watcher and delete its logon autostart. |
-| `.\gta_v_setup.cmd` | Legacy wrapper defaulting to `install gtave` (also accepts `gtav`, `status`, `start`, `remove`). |
 
 To add a game, edit [game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json).
 An entry can be just a folder name under `C:\Games`, a full path to a folder or
@@ -73,7 +72,7 @@ See [the watcher notes](docs/gta-v-enhanced-startup-hang.md#fix) for timing
 and limitations. Run `.\tests\test_game_startup_pin.cmd` to test with temporary
 processes on a machine with at least two available logical CPUs.
 
-`.\gta_v_setup.cmd` additionally installs the GTA V Enhanced centred launcher
+`.\game.cmd install gtave` additionally installs the GTA V Enhanced centred launcher
 (`GTA V (Centered).vbs` on the desktop, which snapshots settings and saves
 before each start) and a watcher that keeps the game window centred on the
 primary monitor. Findings, diagnosis and test results are in

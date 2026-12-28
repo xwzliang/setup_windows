@@ -8,7 +8,7 @@ pins it to one CPU while it initialises and releases the pin when the window app
 Accepts program aliases defined in game_startup_pin\program_aliases.json
 (for example: gtav, gtave). Defaults to gtave.
 
-Used by the desktop launcher shortcut written by gta_v_setup.cmd.
+Used by game.cmd and the desktop launcher shortcut written by game.cmd.
 The generic GameStartupPin watcher does the same pin for every launch path;
 this launcher additionally snapshots settings/saves before each start, cleans
 up a stuck leftover process, and shows a popup if the game still does not start.
@@ -50,6 +50,20 @@ $LogFile         = Join-Path $env:LOCALAPPDATA (Join-Path $Profile.logSubdir 'la
 $BackupRoot      = Join-Path $env:USERPROFILE $Profile.backupSubdir
 $DocsDir         = if ($Profile.docsSubdir) { Join-Path $env:USERPROFILE (Join-Path 'Documents' $Profile.docsSubdir) } else { '' }
 $EmuDir          = $Profile.emuDir
+$CenterScript    = Join-Path $PSScriptRoot 'Center-GTAV.ps1'
+
+function Center-GameWindow([int]$durationSec = 0) {
+    if (-not (Test-Path -LiteralPath $CenterScript)) { return }
+    $psArgs = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $CenterScript, '-Game', $GameKey)
+    if ($durationSec -gt 0) { $psArgs += @('-DurationSec', [string]$durationSec) }
+    else { $psArgs += '-Once' }
+    try {
+        & powershell.exe @psArgs | Out-Null
+        Log "centered window (durationSec=$durationSec, exit=$LASTEXITCODE)"
+    } catch {
+        Log ('center failed: ' + $_.Exception.Message)
+    }
+}
 
 function Log([string]$msg) {
     $dir = Split-Path $LogFile -Parent
@@ -125,7 +139,11 @@ function Backup-State {
 
 Log "--- launcher start ($GameKey)"
 
-if (Get-GameWindowProcess) { Log 'game already running with a window -> nothing to do'; return }
+if (Get-GameWindowProcess) {
+    Log 'game already running with a window -> centering'
+    Center-GameWindow
+    return
+}
 
 $leftovers = Get-Process -Name $ProcessName, $LauncherProcess -ErrorAction SilentlyContinue
 if ($leftovers) { Log 'stuck leftovers found -> cleaning'; Stop-Game; Start-Sleep -Milliseconds 800 }
@@ -169,7 +187,12 @@ if ($managed) { Log 'startup watcher managing affinity' }
 
 $p = Wait-GameWindow $WindowTimeoutSec
 if ($p) {
-    if (!$pinned -or $p.Id -ne $g.Id) { Log "OK: window appeared (pid=$($p.Id))"; return }
+    if (!$pinned -or $p.Id -ne $g.Id) {
+        Center-GameWindow 8
+        Log "OK: window appeared (pid=$($p.Id))"
+        return
+    }
+    Center-GameWindow
     # Keep the pin through D3D12 init and loading: releasing right after the
     # window appears can hit the same deadlock during D3D12 setup. Release once
     # the working set shows the game is loaded (or after the maximum wait).
@@ -205,6 +228,7 @@ if ($p) {
             Log "restored mask $original on pid=$($p.Id) ($releaseReason)"
         }
     } catch { Log ('affinity release failed: ' + $_.Exception.Message) }
+    Center-GameWindow 5
     Log "OK: window appeared (pid=$($p.Id))"
     return
 }

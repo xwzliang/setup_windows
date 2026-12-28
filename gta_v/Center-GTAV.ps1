@@ -10,17 +10,19 @@ On this VM the game opens its window centred on a secondary virtual display
 window (class sgaWindow / process GTA5_Enhanced) and moves it to the centre
 of the primary monitor with SetWindowPos.
 
-  -Forever  keep watching across game sessions (used by the logon autostart)
-  -Once     centre once and exit (for testing)
-  -Launch   start PlayGTAV.exe first, then watch
+  -Forever      keep watching across game sessions (used by the logon autostart)
+  -Once         centre once and exit (for testing)
+  -DurationSec  centre repeatedly for N seconds and exit (used by Launch-GTAV.ps1)
+  -Launch       start PlayGTAV.exe first, then watch
 
-Installed by gta_v_setup.cmd. Log: %LOCALAPPDATA%\GTAV_Tools\center.log
+Installed by game.cmd. Log: %LOCALAPPDATA%\GTAV_Tools\center.log
 #>
 param(
     [string]$Game = 'gtave',
     [switch]$Launch,
     [switch]$Forever,
     [switch]$Once,
+    [int]$DurationSec = 0,
     [string]$TargetClass,
     [string]$TargetProcess,
     [string]$GameExe,
@@ -146,7 +148,7 @@ function Center-GameWindows {
     return $moved
 }
 
-Log ("start Launch={0} Forever={1} Once={2} class='{3}' proc='{4}'" -f $Launch, $Forever, $Once, $TargetClass, $TargetProcess)
+Log ("start Launch={0} Forever={1} Once={2} DurationSec={3} class='{4}' proc='{5}'" -f $Launch, $Forever, $Once, $DurationSec, $TargetClass, $TargetProcess)
 
 if ($Launch) {
     $wd = Split-Path -Parent $GameExe
@@ -161,6 +163,18 @@ if ($Launch) {
 if ($Once) {
     $n = Center-GameWindows
     Log "once done, moved=$n"
+    exit 0
+}
+
+if ($DurationSec -gt 0) {
+    $deadline = (Get-Date).AddSeconds($DurationSec)
+    $totalMoved = 0
+    do {
+        $totalMoved += (Center-GameWindows)
+        if ((Get-Date) -ge $deadline) { break }
+        Start-Sleep -Milliseconds 500
+    } while ($true)
+    Log "duration=${DurationSec}s done, moved=$totalMoved"
     exit 0
 }
 
