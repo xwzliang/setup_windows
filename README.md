@@ -1,11 +1,17 @@
 # setup_windows
 
-Run `.\keyboard_setup.cmd` in PowerShell or Command Prompt for keyboard
-shortcuts alone. Use `.\keyboard_setup.cmd mac` for the Mac layout.
-Both commands reuse AutoHotkey from PATH, Scoop or a standard installation.
-If it is missing, setup installs AutoHotkey and any required Scoop, Git and
-Extras dependencies. It launches the selected layout and saves a Startup
-shortcut pointing directly to the interpreter and layout file.
+For Mac-style shortcuts on a PC keyboard, run `.\keyboard_setup.cmd win`
+from PowerShell or Command Prompt. Both Windows keys act as Ctrl, so
+Win+C copies, Win+V pastes and Win+Z undoes. The Ctrl keys take over
+Windows shortcuts, so Ctrl+E opens File Explorer. Alt and Caps Lock are
+unchanged. This swaps modifiers system-wide. Shortcuts that use different
+letters on macOS and Windows still follow the Windows application's rules.
+
+Run `.\keyboard_setup.cmd` to return to the default Ctrl/Alt swap.
+Switching layouts replaces the active mapping and its Startup shortcut
+for this checkout. The layouts use AutoHotkey v2. Setup looks on PATH,
+in Scoop and in standard installation folders. If AutoHotkey is missing,
+setup installs it and any required Scoop, Git and Extras dependencies.
 
 For the full workstation, run `.\setup_windows.cmd`. This installs desktop
 apps, global agent instructions and the default keyboard shortcuts.
@@ -16,8 +22,9 @@ The commands in the table apply changes immediately.
 | `.\scoop_install.cmd` | Install Scoop, Git, and the configured apps. |
 | `.\scoop_install.cmd keyboard` | Install AutoHotkey and its dependencies without changing keyboard shortcuts. |
 | `.\install_dotfiles.cmd` | Install and verify global agent instructions. Requires Git. |
-| `.\keyboard_setup.cmd` | Start the default AutoHotkey layout and add a startup shortcut. |
-| `.\keyboard_setup.cmd mac` | Set up the Mac keyboard layout instead. |
+| `.\keyboard_setup.cmd` | Swap Ctrl and Alt. |
+| `.\keyboard_setup.cmd win` | Swap Windows and Ctrl on a PC keyboard. |
+| `.\keyboard_setup.cmd mac` | Swap Command and Ctrl on an Apple keyboard and map Caps Lock to Escape. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
 | `.\game.cmd gtav` | Start a game by alias (default action is `start`; also works for `gtave` or any alias you add). |
 | `.\game.cmd list` | List configured game aliases, resolved paths, and whether they are found. |

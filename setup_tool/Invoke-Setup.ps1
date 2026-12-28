@@ -3,7 +3,7 @@ param(
     [Parameter(Position=0)][ValidateSet('list', 'show', 'install', 'configure', 'setup')]
     [string]$Action = 'list',
     [Parameter(Position=1)][string]$Package,
-    [Parameter(Position=2)][ValidateSet('default', 'mac')][string]$Layout = 'default',
+    [Parameter(Position=2)][ValidateSet('default', 'mac', 'win')][string]$Layout = 'default',
     [ValidateNotNullOrEmpty()][string]$HomeDirectory = $HOME,
     [ValidateNotNullOrEmpty()][string]$StartupDirectory,
     [switch]$Apply

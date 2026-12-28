@@ -1,6 +1,19 @@
 # Run through test_setup.cmd. All installations, launches and shortcuts use temporary fixtures.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
+
+# Check the actual scripts when Scoop's v2 interpreter is available. /Validate
+# parses the files without starting a second layout or installing anything.
+$scoopRoot = if ($env:SCOOP) { $env:SCOOP } else { "$HOME\scoop" }
+$interpreter = "$scoopRoot\apps\autohotkey\current\v2\AutoHotkey32.exe"
+if (Test-Path -LiteralPath $interpreter -PathType Leaf) {
+    foreach ($map in Get-ChildItem -LiteralPath "$repo\keyboard" -Filter 'keyboard_setup*.ahk') {
+        & $interpreter /ErrorStdOut /Validate $map.FullName | Out-Host
+        if ($LASTEXITCODE) { throw "AutoHotkey validation failed for $map" }
+    }
+    Write-Host 'Passed AutoHotkey layout validation'
+}
+
 $root = Join-Path $env:TEMP ("Windows setup " + [guid]::NewGuid())
 $bin = Join-Path $root 'bin'
 $startup = Join-Path $root 'Startup'
@@ -48,9 +61,9 @@ using System;
 using System.IO;
 class Fixture {
     public static void Main(string[] args) {
-        if (args.Length == 1) {
+        if (args.Length == 2 && args[0] == "/ErrorStdOut") {
             if (Environment.GetEnvironmentVariable("FakeLaunch") == "fail") Environment.Exit(17);
-            File.AppendAllText(Environment.GetEnvironmentVariable("Launches"), args[0] + Environment.NewLine);
+            File.AppendAllText(Environment.GetEnvironmentVariable("Launches"), args[1] + Environment.NewLine);
         } else {
             Console.WriteLine("https://github.com/xwzliang/dotfiles.git");
         }
@@ -105,14 +118,29 @@ else { 'dotfiles' | Add-Content $env:Calls }
     $env:FakeLaunch = 'fail'
     $result = Invoke-Entry keyboard_setup @('mac', '-StartupDirectory', $startup) -ExpectFailure
     Assert-Setup ($result -match 'exit 17' -and !(Test-Path "$startup\*mac*.lnk")) 'Failed launch saved a shortcut'
+    Assert-Layout 'keyboard_setup.ahk'
     $env:FakeLaunch = 'success'
     $null = Invoke-Entry keyboard_setup @('mac', '-StartupDirectory', $startup)
     Assert-Layout 'keyboard_setup_mac_keyboard.ahk'
+    Assert-Setup (!(Test-Path "$startup\keyboard_setup.ahk.lnk")) 'Default layout still enabled at login'
+
+    $shell = New-Object -ComObject WScript.Shell
+    $legacy = $shell.CreateShortcut("$startup\keyboard_setup_mac_keyboard.ahk.lnk")
+    $legacy.TargetPath = "$repo\keyboard\keyboard_setup_mac_keyboard.ahk"
+    $legacy.Arguments = ''
+    $legacy.Save()
+    $other = $shell.CreateShortcut("$startup\keyboard_setup.ahk.lnk")
+    $other.TargetPath = "$bin\fixture.exe"
+    $other.Save()
+    $null = Invoke-Entry keyboard_setup @('win', '-StartupDirectory', $startup)
+    Assert-Layout 'keyboard_setup_win.ahk'
+    Assert-Setup (!(Test-Path "$startup\*mac*.lnk")) 'Legacy layout still enabled at login'
+    Assert-Setup (Test-Path "$startup\keyboard_setup.ahk.lnk") 'Unrelated shortcut removed'
     $null = Invoke-Entry scoop_install keyboard
     $calls = (Get-Content $env:Calls) -join ','
     $expected = 'install git,bucket add extras,install autohotkey,install autohotkey,install autohotkey'
     Assert-Setup ($calls -eq $expected) "Unexpected Scoop calls: $calls"
-    Write-Host 'Passed targeted install, shim reuse and both keyboard layouts'
+    Write-Host 'Passed targeted install, shim reuse and layout switching'
 
     $null = Invoke-Entry scoop_install unknown -ExpectFailure
     $null = Invoke-Entry setup_windows @('-Layout', 'unknown') -ExpectFailure
@@ -123,6 +151,7 @@ else { 'dotfiles' | Add-Content $env:Calls }
     $installCount = $calls.Count
     $null = Invoke-Entry install_dotfiles @('-HomeDirectory', $root)
     $null = Invoke-Entry setup_windows @('-HomeDirectory', $root, '-StartupDirectory', $startup)
+    Assert-Setup (!(Test-Path "$startup\keyboard_setup_win.ahk.lnk")) 'Win layout still enabled at login'
     $calls = Get-Content $env:Calls
     Assert-Setup ($calls.Count -eq $installCount + 2) 'Reinstalled existing workstation apps'
     Assert-Setup (@($calls -eq 'dotfiles').Count -eq 2) 'Expected both dotfiles runs'
