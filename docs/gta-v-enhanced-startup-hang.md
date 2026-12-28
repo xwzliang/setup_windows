@@ -152,7 +152,7 @@ A game can execute code before detection. This is a timing workaround for
 certain startup hangs, with no guarantee of catching a race in the first
 instructions or resolving an existing deadlock.
 
-1. [Rules](../pinned_games.txt) are case-insensitive. An exclusion prefixed
+1. [Rules](../game_startup_pin/pinned_games.txt) are case-insensitive. An exclusion prefixed
    with `!` wins, followed by explicit names or full path patterns. The
    `@auto` rule then checks [known libraries](../README.md#games-that-hang-during-startup)
    and skips common helpers. Changes are read about once per second.
@@ -211,13 +211,13 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 | File | Purpose |
 | --- | --- |
 | `game_startup_pin.cmd` | Entry point: `install` (default), `remove`, `status` for the generic watcher. |
-| `GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
-| `GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
-| `pinned_games.txt` | Automatic detection, explicit matches and exclusions. |
+| `game_startup_pin/GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
+| `game_startup_pin/GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
+| `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches and exclusions. |
 | `gta_v_setup.cmd` | Entry point: `install` (default), `remove`, `status` for the GTA V launcher, centring autostart and pin rule. |
-| `Setup-GTAV.ps1` | Writes the Startup/Desktop `.vbs` launchers and restarts the centring watcher. |
-| `Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
-| `Launch-GTAV.ps1` | Snapshot → launch → pin → release → popup on failure. |
+| `gta_v/Setup-GTAV.ps1` | Writes the Startup/Desktop `.vbs` launchers and restarts the centring watcher. |
+| `gta_v/Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
+| `gta_v/Launch-GTAV.ps1` | Snapshot → launch → pin → release → popup on failure. |
 
 ## Usage
 
@@ -233,7 +233,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 ```
 
 Preview a rule with `.\game_startup_pin.cmd check "C:\Games\Title\Title.exe"`.
-Add an explicit name or path to `pinned_games.txt` for games outside known folders.
+Add an explicit name or path to `game_startup_pin/pinned_games.txt` for games outside known folders.
 
 ## Verification (2026-12-28, 8 vCPU, unpinned launch path)
 

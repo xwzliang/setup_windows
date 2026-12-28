@@ -37,7 +37,8 @@ function Log([string]$msg) {
 }
 
 function Test-StartupWatcher {
-    $config = Join-Path $PSScriptRoot 'pinned_games.txt'
+    $repoRoot = Split-Path $PSScriptRoot -Parent
+    $config = Join-Path $repoRoot 'game_startup_pin\pinned_games.txt'
     try {
         $event = [Threading.EventWaitHandle]::OpenExisting('Local\GameStartupPin-' + $config.Replace('\','/').ToLowerInvariant())
         $event.Dispose()

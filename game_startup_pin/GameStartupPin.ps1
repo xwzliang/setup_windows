@@ -16,6 +16,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$RepoRoot = Split-Path $PSScriptRoot -Parent
 $LogFile = Join-Path $env:LOCALAPPDATA 'GameStartupPin\startup-pin.log'
 $AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
 $Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
@@ -106,7 +107,7 @@ function Invoke-Install {
     # Compile before stopping the existing watcher so a setup error leaves it running.
     Add-Type -Path (Join-Path $PSScriptRoot 'GameProcessSnapshot.cs')
     Stop-Watcher
-    $cmd = 'cmd.exe /d /c ""{0}\game_startup_pin.cmd" watch"' -f $PSScriptRoot
+    $cmd = 'cmd.exe /d /c ""{0}\game_startup_pin.cmd" watch"' -f $RepoRoot
     $vbs = 'CreateObject("WScript.Shell").Run "' + $cmd.Replace('"','""') + '", 0, False'
     Set-Content -LiteralPath $AutostartPath -Value $vbs -Encoding Unicode
     Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $AutostartPath) -WindowStyle Hidden

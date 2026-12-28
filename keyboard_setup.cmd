@@ -1,7 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
-set "KEYMAP=%~dp0keyboard_setup.ahk"
-if /i "%~1"=="mac" set "KEYMAP=%~dp0keyboard_setup_mac_keyboard.ahk"
+set "KEYMAP=%~dp0keyboard\keyboard_setup.ahk"
+if /i "%~1"=="mac" set "KEYMAP=%~dp0keyboard\keyboard_setup_mac_keyboard.ahk"
 
 set "PSModulePath="
 powershell.exe -NoProfile -Command ^

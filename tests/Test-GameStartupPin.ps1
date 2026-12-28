@@ -51,7 +51,7 @@ function Wait-Log([string]$text) {
 
 function Test-Release {
     # Simulate window/memory samples without displaying a game window.
-    . (Join-Path (Split-Path $cmd -Parent) 'GameStartupPin.ps1') check 'C:\Games\Game.exe' 6>$null
+    . (Join-Path (Split-Path $cmd -Parent) 'game_startup_pin\GameStartupPin.ps1') check 'C:\Games\Game.exe' 6>$null
     $p = [pscustomobject]@{ HasExited = $false; MainWindowHandle = 12; WorkingSet64 = 2GB }
     $p | Add-Member ScriptMethod Refresh {}
     $now = Get-Date

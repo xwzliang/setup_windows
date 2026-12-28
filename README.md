@@ -21,6 +21,9 @@ PowerShell scripts for you.
 | `.\gta_v_setup.cmd` | Set up the GTA V Enhanced centred launcher, centring watcher and startup-pin rule. |
 | `.\gta_v_setup.cmd remove` | Remove the GTA V desktop launcher and centring autostart. |
 
+Supporting scripts and config files are grouped under `game_startup_pin/`,
+`gta_v/`, `keyboard/`, `docs/`, and `tests/`.
+
 ## Games that hang during startup
 
 Run `.\game_startup_pin.cmd` once, then start games normally. The watcher
@@ -37,7 +40,7 @@ Common launchers, installers, crash reporters and anti-cheat helpers are
 skipped. Matching uses the running executable's path, so it needs no library
 scan or shortcut changes.
 
-Edit [pinned_games.txt](pinned_games.txt) to adjust the rules. Changes apply
+Edit [game_startup_pin/pinned_games.txt](game_startup_pin/pinned_games.txt) to adjust the rules. Changes apply
 to new launches within about one second. Exclusions such as `!Example.exe`
 take priority over explicit names or path patterns, then automatic detection.
 Comment out `@auto` to use only explicit rules. Use `check` to preview a path

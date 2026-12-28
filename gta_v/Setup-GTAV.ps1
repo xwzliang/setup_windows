@@ -5,7 +5,7 @@ Installs the GTA V Enhanced centred-launch setup on this machine.
 
 .DESCRIPTION
 install (default):
-  1. adds GTA5_Enhanced.exe to pinned_games.txt if missing and installs the
+  1. adds GTA5_Enhanced.exe to game_startup_pin\pinned_games.txt if missing and installs the
      generic GameStartupPin watcher (pins the game to CPU 0 while it starts)
   2. writes Startup\GTAV-Center-Autostart.vbs (Center-GTAV.ps1 -Forever)
   3. writes Desktop\GTA V (Centered).vbs (Launch-GTAV.ps1: snapshot + pin + launch)
@@ -27,10 +27,11 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Here         = $PSScriptRoot
+$RepoRoot     = Split-Path $Here -Parent
 $CenterScript = Join-Path $Here 'Center-GTAV.ps1'
 $LaunchScript = Join-Path $Here 'Launch-GTAV.ps1'
-$PinScript    = Join-Path $Here 'game_startup_pin.cmd'
-$ConfigFile   = Join-Path $Here 'pinned_games.txt'
+$PinScript    = Join-Path $RepoRoot 'game_startup_pin.cmd'
+$ConfigFile   = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
 $StartupDir   = [Environment]::GetFolderPath('Startup')
 $DesktopDir   = [Environment]::GetFolderPath('Desktop')
 $CenterVbs    = Join-Path $StartupDir 'GTAV-Center-Autostart.vbs'
@@ -86,7 +87,7 @@ function Invoke-Install {
         ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
     if ($patterns -notcontains $PinnedGame) {
         Add-Content -LiteralPath $ConfigFile -Value $PinnedGame -Encoding ASCII
-        Write-Host "Added $PinnedGame to pinned_games.txt"
+        Write-Host "Added $PinnedGame to game_startup_pin\pinned_games.txt"
     }
     & $PinScript install
     if ($LASTEXITCODE -ne 0) { Write-Host 'Installing the startup-pin watcher failed.'; return 1 }
@@ -150,8 +151,8 @@ function Invoke-Status {
 
     $patterns = @(Get-Content -LiteralPath $ConfigFile -ErrorAction SilentlyContinue |
         ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
-    if ($patterns -contains $PinnedGame) { Write-Host "Startup pin: $PinnedGame is in pinned_games.txt" }
-    else { Write-Host "Startup pin: $PinnedGame is NOT in pinned_games.txt (run game_startup_pin.cmd)" }
+    if ($patterns -contains $PinnedGame) { Write-Host "Startup pin: $PinnedGame is in game_startup_pin\pinned_games.txt" }
+    else { Write-Host "Startup pin: $PinnedGame is NOT in game_startup_pin\pinned_games.txt (run game_startup_pin.cmd)" }
     return 0
 }
 
