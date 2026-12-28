@@ -61,6 +61,10 @@ function Test-Catalog {
         'Windows Terminal' = 'windows-terminal'
         'Windows Subsystem' = 'wsl'
         'game_startup_pin\GameStartupPin.ps1' = 'game'
+        'ssh-copy-id' = 'openssh'
+        'authorized_keys' = 'openssh'
+        'mDNS' = 'openssh'
+        'Enable-Server.ps1' = 'openssh'
     }.GetEnumerator()) {
         $found = Invoke-Entry setup @('search', $case.Key)
         Assert-Setup ($found.Contains("$($case.Value) - ")) "Search failed for $($case.Key)"
@@ -209,6 +213,130 @@ function Test-HostnameApply {
     Write-Host 'Passed simulated elevation, cancellation, hostname rename and pending restart checks'
 }
 
+function Test-OpenSSH {
+    $tokens = $null
+    $errors = $null
+    foreach ($script in 'Configure-OpenSSH.ps1', 'Enable-Server.ps1', 'Add-AuthorizedKey.ps1') {
+        $null = [Management.Automation.Language.Parser]::ParseFile("$repo\packages\openssh\$script", [ref]$tokens, [ref]$errors)
+        Assert-Setup (!$errors.Count) "Syntax error in ${script}: $errors"
+    }
+
+    $installPreview = Invoke-Entry setup @('install', 'openssh')
+    Assert-Setup ($installPreview -match 'Install the Windows OpenSSH Server' -and $installPreview -notmatch 'Start sshd') 'Bad openssh install preview'
+    $setupPreview = Invoke-Entry setup @('setup', 'openssh')
+    Assert-Setup ($setupPreview -match 'Install the Windows OpenSSH Server' -and $setupPreview -match 'Start sshd' -and $setupPreview -match '\.local') 'Bad openssh setup preview'
+    $null = Invoke-Entry setup @('run', 'openssh') -ExpectFailure
+
+    $keyDir = Join-Path $root 'ssh keys'
+    New-Item -ItemType Directory -Path $keyDir -Force | Out-Null
+    $keyBase = Join-Path $keyDir 'test_ed25519'
+    & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C 'unit-test' -f $keyBase
+    if ($LASTEXITCODE) { throw 'Failed to generate temporary SSH keypair' }
+    $pubPath = "$keyBase.pub"
+    $pubLine = [IO.File]::ReadAllText($pubPath).Trim()
+    $pubKey = ($pubLine -split '\s+', 3)[0..1] -join ' '
+
+    $cfgPreview = Invoke-Entry setup @('configure', 'openssh', '-PublicKeyPath', $pubPath)
+    Assert-Setup ($cfgPreview -match 'Public key for' -and $cfgPreview -match 'ED25519' -and $cfgPreview -notmatch 'Install the Windows OpenSSH Server') 'Bad openssh configure preview'
+    $aliasPreview = Invoke-Entry setup @('configure', 'openssh', '-PublicKey', $pubPath)
+    Assert-Setup ($aliasPreview -match 'Public key for') 'PublicKey alias failed'
+    $null = Invoke-Entry setup @('install', 'openssh', '-PublicKeyPath', $pubPath) -ExpectFailure
+    $null = Invoke-Entry setup @('configure', 'keyboard', '-PublicKeyPath', $pubPath) -ExpectFailure
+    $null = Invoke-Entry setup @('configure', 'openssh', '-PublicKeyPath', $keyBase) -ExpectFailure
+    $null = Invoke-Entry setup @('configure', 'openssh', '-PublicKeyPath', "$keyBase.missing") -ExpectFailure
+
+    $multiPath = Join-Path $keyDir 'multi.pub'
+    [IO.File]::WriteAllText($multiPath, "$pubLine`r`n$pubLine`r`n")
+    $null = Invoke-Entry setup @('configure', 'openssh', '-PublicKeyPath', $multiPath) -ExpectFailure
+    $badPath = Join-Path $keyDir 'bad.pub'
+    [IO.File]::WriteAllText($badPath, 'ssh-ed25519 NOTVALID!!! bad')
+    $null = Invoke-Entry setup @('configure', 'openssh', '-PublicKeyPath', $badPath) -ExpectFailure
+
+    Write-Host 'Passed OpenSSH previews and key validation checks'
+}
+
+function Test-OpenSSHKeys {
+    $keyDir = Join-Path $root 'auth_keys_test'
+    $authDir = Join-Path $root 'user_ssh'
+    New-Item -ItemType Directory -Path $keyDir -Force | Out-Null
+    $keyBase = Join-Path $keyDir 'test_ed25519'
+    & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C 'unit-test' -f $keyBase
+    if ($LASTEXITCODE) { throw 'Failed to generate temporary SSH keypair' }
+    $pubKey = (([IO.File]::ReadAllText("$keyBase.pub").Trim()) -split '\s+', 3)[0..1] -join ' '
+
+    $addKey = "$repo\packages\openssh\Add-AuthorizedKey.ps1"
+    $out = & $addKey -Directory $authDir -Key $pubKey
+    Assert-Setup ($out -match 'Added public key') 'Expected key creation'
+    $keysFile = Join-Path $authDir 'authorized_keys'
+    $out = & $addKey -Directory $authDir -Key $pubKey
+    Assert-Setup ($out -match 'already present') 'Duplicate key was added again'
+    Assert-Setup (@(Get-Content -LiteralPath $keysFile).Count -eq 1) 'Expected single key line'
+
+    # Keep existing key options and append without losing line separation.
+    $restricted = "from=`"192.168.5.0/24`" $pubKey old-comment"
+    [IO.File]::WriteAllText($keysFile, $restricted, [Text.UTF8Encoding]::new($false))
+    $out = & $addKey -Directory $authDir -Key $pubKey
+    Assert-Setup ($out -match 'already present' -and [IO.File]::ReadAllText($keysFile) -eq $restricted) 'Overwrote existing key options'
+
+    $keyBase2 = Join-Path $keyDir 'test2_ed25519'
+    & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C 'unit-test-2' -f $keyBase2
+    $pubKey2 = (([IO.File]::ReadAllText("$keyBase2.pub").Trim()) -split '\s+', 3)[0..1] -join ' '
+    $out = & $addKey -Directory $authDir -Key $pubKey2
+    Assert-Setup ($out -match 'Added public key') 'Second key was not added'
+    $lines = Get-Content -LiteralPath $keysFile
+    Assert-Setup ($lines.Count -eq 2 -and $lines[0] -eq $restricted -and $lines[1] -eq $pubKey2) 'Append without trailing newline corrupted authorized_keys'
+
+    Write-Host 'Passed authorized_keys creation, dedup and append checks'
+}
+
+function Test-OpenSSHApply {
+    $state = @{ Admin = $false; Cancel = $false; ExitCode = 0; ServiceStatus = 'Running'; Prompts = 0; Calls = 0 }
+    function Test-SetupAdministrator { $state.Admin }
+    function Get-Service($Name) { [pscustomobject]@{ Name = $Name; Status = $state.ServiceStatus } }
+    function Start-Process {
+        param($FilePath, $ArgumentList, $WorkingDirectory, $Verb, $WindowStyle, [switch]$Wait, [switch]$PassThru)
+        $state.Calls++
+        if ($Verb -eq 'RunAs') { $state.Prompts++ }
+        Assert-Setup ($Wait -and $PassThru -and $WindowStyle -eq 'Hidden') 'Expected hidden synchronous helper launch'
+        Assert-Setup ($FilePath -eq "$PSHOME\powershell.exe" -and $WorkingDirectory -eq $PSHOME) 'Unexpected helper executable'
+        Assert-Setup ($ArgumentList -match 'Enable-Server\.ps1' -and $ArgumentList -match '-ExecutionPolicy RemoteSigned') 'Unexpected helper arguments'
+        if ($state.Cancel) { throw [ComponentModel.Win32Exception]::new(1223) }
+        return [pscustomobject]@{ ExitCode = $state.ExitCode }
+    }
+    $configure = "$repo\packages\openssh\Configure-OpenSSH.ps1"
+    $state.Cancel = $true
+    try {
+        $null = & $configure -Phase setup
+        throw 'Unexpected success after UAC cancel'
+    } catch {
+        if ($_ -notmatch 'canceled') { throw }
+    } finally {
+        $state.Cancel = $false
+    }
+    $state.ExitCode = 5
+    try {
+        $null = & $configure -Phase setup
+        throw 'Unexpected success after helper failure'
+    } catch {
+        if ($_ -notmatch 'exit 5') { throw }
+    } finally {
+        $state.ExitCode = 0
+    }
+    $state.ServiceStatus = 'Stopped'
+    $null = & $configure -Phase install
+    try {
+        $null = & $configure -Phase configure
+        throw 'Ignored stopped sshd service'
+    } catch {
+        if ($_ -notmatch 'not running') { throw }
+    }
+    $state.ServiceStatus = 'Running'
+    $state.Admin = $true
+    $out = & $configure -Phase setup
+    Assert-Setup ($state.Calls -eq 5 -and $state.Prompts -eq 4 -and $out -match '\.local') 'Elevated run should skip RunAs'
+    Write-Host 'Passed simulated OpenSSH elevation, cancellation and service checks'
+}
+
 function Assert-Layout($file) {
     $map = Join-Path $repo "keyboard\$file"
     $link = Join-Path $startup "$file.lnk"
@@ -266,15 +394,19 @@ else { 'dotfiles' | Add-Content $env:Calls }
 '@ | Set-Content -Encoding Ascii "$dotfiles\install.ps1"
 
     Test-HostnameApply
+    Test-OpenSSHApply
+    Test-OpenSSHKeys
     $env:PSExecutionPolicyPreference = 'Restricted'
     Assert-Setup ((Get-ExecutionPolicy) -eq 'Restricted') 'Expected a restricted parent'
     Test-Catalog
     $list = Invoke-Entry setup list
-    Assert-Setup ($list -match 'keyboard' -and $list -match 'workstation' -and $list -match 'hostname') 'Missing package'
+    Assert-Setup ($list -match 'keyboard' -and $list -match 'workstation' -and $list -match 'hostname' -and $list -match 'openssh') 'Missing package'
     Test-Hostname
+    Test-OpenSSH
     $preview = Invoke-Entry setup @('setup', 'workstation')
     Assert-Setup ($preview -match 'autohotkey' -and $preview -match 'Configure dotfiles') 'Incomplete preview'
     Assert-Setup ($preview -notmatch 'Configure hostname') 'Workstation setup should leave the hostname alone'
+    Assert-Setup ($preview -notmatch 'Start sshd') 'Workstation setup should leave OpenSSH alone'
     Assert-Setup ($preview -match 'Layout=win' -and $preview -notmatch 'Choose a keyboard') 'Incorrect preview default'
     $preview = Invoke-Entry setup @('setup', 'keyboard', 'alt')
     Assert-Setup ($preview -match 'Layout=alt') 'Missing Alt layout preview'

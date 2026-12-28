@@ -1,0 +1,16 @@
+{
+  "description": "Install Windows OpenSSH Server for local network SSH and SFTP access.",
+  "aliases": ["ssh", "sshd", "openssh-server"],
+  "keywords": ["remote login", "Mac", "Linux", "ssh-copy-id", "public key", "authorized_keys", "port 22", "UAC", "firewall", "Windows capability", "mDNS", ".local"],
+  "sources": ["packages/openssh/Configure-OpenSSH.ps1", "packages/openssh/Enable-Server.ps1", "packages/openssh/Add-AuthorizedKey.ps1"],
+  "examples": [
+    "setup.cmd install openssh",
+    "setup.cmd setup openssh",
+    "setup.cmd setup openssh -PublicKeyPath C:\\Keys\\mac.pub",
+    "setup.cmd configure openssh -PublicKeyPath C:\\Keys\\mac.pub"
+  ],
+  "configure": "Configure-OpenSSH.ps1",
+  "handlesInstall": true,
+  "supportsPreview": true,
+  "parameters": ["PublicKeyPath"]
+}

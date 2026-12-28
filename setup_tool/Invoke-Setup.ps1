@@ -6,6 +6,7 @@ param(
     [Parameter(Position=2, ValueFromRemainingArguments)][string[]]$Arguments,
     [ValidateSet('win', 'alt', 'mac', 'default')][string]$Layout = 'win',
     [ValidateNotNullOrEmpty()][string]$Hostname,
+    [Alias('PublicKey')][ValidateNotNullOrEmpty()][string]$PublicKeyPath,
     [ValidateNotNullOrEmpty()][string]$HomeDirectory = $HOME,
     [ValidateNotNullOrEmpty()][string]$StartupDirectory,
     [switch]$Apply,
@@ -48,7 +49,7 @@ if ($Action -eq 'run' -or $root.run) {
         return
     }
     if ($Action -ne 'run') { throw "Use setup.cmd run $Package. See setup.cmd show $Package for examples." }
-    foreach ($key in 'Layout', 'Hostname', 'HomeDirectory', 'StartupDirectory') {
+    foreach ($key in 'Layout', 'Hostname', 'HomeDirectory', 'StartupDirectory', 'PublicKeyPath') {
         if ($PSBoundParameters.ContainsKey($key)) { throw "$key does not apply to run $Package." }
     }
     if ($Arguments -and !$root.arguments) { throw "$Package takes no arguments." }
@@ -75,6 +76,7 @@ $parameters = @{
 }
 if ($StartupDirectory) { $parameters.StartupDirectory = [IO.Path]::GetFullPath($StartupDirectory) }
 if ($Hostname) { $parameters.Hostname = $Hostname }
+if ($PublicKeyPath) { $parameters.PublicKeyPath = [IO.Path]::GetFullPath($PublicKeyPath) }
 $apps = @()
 $buckets = @{}
 $steps = @()
@@ -84,10 +86,11 @@ foreach ($item in (Expand-SetupPackage $root)) {
     if ($item.buckets) {
         foreach ($bucket in $item.buckets.PSObject.Properties) { $buckets[$bucket.Name] = $bucket.Value }
     }
-    if ($item.configure -and $Action -ne 'install') {
+    if ($item.configure -and ($Action -ne 'install' -or $item.handlesInstall)) {
         $script = Join-Path $catalog "$name\$($item.configure)"
         if (!(Test-Path -LiteralPath $script -PathType Leaf)) { throw "Missing $script" }
         $options = @{}
+        if ($item.handlesInstall) { $options.Phase = $Action }
         foreach ($key in $item.parameters) {
             if ($parameters.ContainsKey($key)) { $options[$key] = $parameters[$key] }
         }

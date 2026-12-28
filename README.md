@@ -95,6 +95,43 @@ restarts the PC. Repeating the same name is safe. If a different rename
 is already pending, restart before requesting another. This command
 targets the local PC and does not supply [domain credentials](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/rename-computer?view=powershell-5.1#-domaincredential).
 
+## Enable SSH server
+
+Use `.\setup.cmd` to install and configure Windows OpenSSH Server for local
+network SSH and SFTP access. Workstation setup leaves OpenSSH Server alone.
+
+| Task | Command |
+| --- | --- |
+| Search for the package | `.\setup.cmd search ssh` |
+| Preview install only | `.\setup.cmd install openssh` |
+| Install and configure server | `.\setup.cmd setup openssh -Apply` |
+| Install, configure, and authorize a key | `.\setup.cmd setup openssh -PublicKeyPath C:\Keys\mac.pub -Apply` |
+| Authorize another key later | `.\setup.cmd configure openssh -PublicKeyPath C:\Keys\linux.pub -Apply` |
+
+Run these commands from a regular terminal. Approve the Windows User
+Account Control prompt if asked. Only the server installation, firewall,
+`sshd_config`, host key ACLs, and service startup run elevated. Client
+`.pub` files are validated and added to the original user's
+`%USERPROFILE%\.ssh\authorized_keys` without reading them as administrator.
+Setup preserves password authentication settings, scopes inbound TCP 22
+to `LocalSubnet` on the single active IPv4 LAN interface, and places a
+per-user `Match User <account>` block ahead of `Match Group administrators`
+so `.ssh\authorized_keys` works for local administrator accounts too.
+
+Once enabled, connect from the same LAN with
+`ssh <user>@<hostname>.local`. Windows 10 and 11 advertise `.local` names
+via mDNS (`mDNS (UDP-In)`/`(UDP-Out)` firewall rules) without installing
+Bonjour. If a Linux client cannot resolve `.local`, install/enable Avahi
+with `nss-mdns`.
+
+Do not rely on `ssh-copy-id` from Linux or macOS against Windows OpenSSH's
+default `cmd.exe` shell: `ssh-copy-id` sends POSIX shell commands that
+`cmd.exe` mishandles (it can exit 0 and create a literal
+`%USERPROFILE%\${AUTH_KEY_FILE}` file instead of updating
+`authorized_keys`). Copy the `.pub` file over `scp` and pass it to
+`.\setup.cmd configure openssh -PublicKeyPath <path> -Apply`, or append
+the key line directly to `%USERPROFILE%\.ssh\authorized_keys`.
+
 ## Other commands
 
 The commands in the table apply changes immediately.
