@@ -140,6 +140,7 @@ try {
     Log "started $LauncherFile"
 } catch {
     Log ('start failed: ' + $_.Exception.Message)
+    exit 1
 }
 
 # Let the installed watcher own affinity and respect its exclusions. Only
@@ -211,3 +212,4 @@ if (-not $NoPopup) {
         $sh.Popup($msg, 30, $DisplayName, 48) | Out-Null
     } catch { }
 }
+exit 1

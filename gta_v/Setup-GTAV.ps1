@@ -18,6 +18,7 @@ install (default):
 remove: stops the centring watcher and deletes both .vbs files (the startup-pin
 watcher is managed by game_startup_pin.cmd).
 status: shows what is installed and running.
+start (or launch): snapshots state and starts the game using Launch-GTAV.ps1.
 
 Use gta_v_setup.cmd as the entry point.
 #>
@@ -57,7 +58,7 @@ function Test-PathLike([string]$value) {
 }
 
 $Aliases = Read-Aliases
-$ValidActions = @('install', 'remove', 'status')
+$ValidActions = @('install', 'remove', 'status', 'start', 'launch')
 $AliasList = ($Aliases.Keys | Sort-Object) -join ', '
 $ActionKey = $Action.Trim().ToLowerInvariant()
 $CustomGameDir = $false
@@ -245,8 +246,24 @@ function Invoke-Status {
     return 0
 }
 
+function Invoke-Start {
+    if (-not (Test-Path -LiteralPath $LaunchScript)) { Write-Host "Missing file: $LaunchScript"; return 1 }
+    if (-not (Test-Path -LiteralPath $LauncherExe)) {
+        Write-Host "$DisplayName ($GameKey) not found: $LauncherExe"
+        Write-Host "Pass the install folder if it is somewhere else: gta_v_setup.cmd start $GameKey `"D:\path\to\game`""
+        return 1
+    }
+    $psArgs = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $LaunchScript, '-Game', $GameKey)
+    if ($CustomGameDir) { $psArgs += @('-GameDir', $GameDir) }
+    Write-Host "Starting $DisplayName ($GameKey) from $LauncherExe"
+    & powershell.exe @psArgs
+    return $LASTEXITCODE
+}
+
 switch ($ActionKey) {
     'install' { exit (Invoke-Install) }
     'remove'  { exit (Invoke-Remove) }
     'status'  { exit (Invoke-Status) }
+    'start'   { exit (Invoke-Start) }
+    'launch'  { exit (Invoke-Start) }
 }

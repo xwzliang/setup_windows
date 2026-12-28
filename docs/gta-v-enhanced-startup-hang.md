@@ -215,7 +215,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 | `game_startup_pin/GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
 | `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches (including aliases), and exclusions. |
 | `game_startup_pin/program_aliases.json` | Shared program aliases (`gtav`, `gtave`) and their default paths/settings. |
-| `gta_v_setup.cmd` | Entry point: `install` (default), `remove`, `status` for `gtave` (default) or `gtav`. |
+| `gta_v_setup.cmd` | Entry point: `install` (default), `remove`, `status`, `start` / `launch` for `gtave` (default) or `gtav`. |
 | `gta_v/Setup-GTAV.ps1` | Writes the Startup/Desktop `.vbs` launchers and restarts the centring watcher. |
 | `gta_v/Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
 | `gta_v/Launch-GTAV.ps1` | Snapshot → launch → pin → release → popup on failure. |
@@ -229,6 +229,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 
 .\gta_v_setup.cmd                 # install gtave launcher + centring + pin rule
 .\gta_v_setup.cmd install gtav    # install gtav launcher + centring + pin rule
+.\gta_v_setup.cmd start gtav      # snapshot state and launch gtav (or gtave; launch also works)
 .\gta_v_setup.cmd status gtav
 .\gta_v_setup.cmd remove gtave    # removes the desktop launcher and centring autostart
 .\gta_v_setup.cmd install gtave "D:\Games\Grand Theft Auto V Enhanced"   # custom install folder

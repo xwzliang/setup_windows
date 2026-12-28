@@ -21,6 +21,7 @@ PowerShell scripts for you.
 | `.\gta_v_setup.cmd` | Set up GTA V Enhanced (`gtave`, default): centred launcher, centring watcher and startup-pin rule. |
 | `.\gta_v_setup.cmd install gtav` | Set up GTA V (`gtav`) instead (or run `.\gta_v_setup.cmd gtav`). |
 | `.\gta_v_setup.cmd status gtav` | Check status for `gtav` or `gtave`. |
+| `.\gta_v_setup.cmd start gtav` | Snapshot state and start `gtav` (or `gtave`, default; `launch` also works). |
 | `.\gta_v_setup.cmd remove gtave` | Remove the desktop launcher and centring autostart for `gtave` (or `gtav`). |
 
 Program aliases (`gtav`, `gtave`) are defined in
