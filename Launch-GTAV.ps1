@@ -36,11 +36,13 @@ function Log([string]$msg) {
     Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
 }
 
-# Affinity mask with every logical CPU enabled (0xFF on 8 cores, -1 on 64+).
-function Get-FullMask {
-    $n = [Environment]::ProcessorCount
-    if ($n -ge 64) { return [IntPtr](-1) }
-    return [IntPtr]((1L -shl $n) - 1)
+function Test-StartupWatcher {
+    $config = Join-Path $PSScriptRoot 'pinned_games.txt'
+    try {
+        $event = [Threading.EventWaitHandle]::OpenExisting('Local\GameStartupPin-' + $config.Replace('\','/').ToLowerInvariant())
+        $event.Dispose()
+        return $true
+    } catch [Threading.WaitHandleCannotBeOpenedException] { return $false }
 }
 
 function Get-GameWindowProcess {
@@ -116,29 +118,34 @@ try {
     Log ('start failed: ' + $_.Exception.Message)
 }
 
-# The RUNE crack deadlocks during startup when its threads race across cores
-# (once-init deadlock inside the game-folder version.dll / RUNE64.dll).
-# Pinning GTA5_Enhanced to CPU 0 while it initialises makes startup deterministic.
+# Let the installed watcher own affinity and respect its exclusions. Only
+# use the launcher's backup pin if the watcher is absent.
+$managed = Test-StartupWatcher
 $pinned = $false
 $pinDeadline = (Get-Date).AddSeconds(30)
-while ((Get-Date) -lt $pinDeadline) {
+while (!$managed -and (Get-Date) -lt $pinDeadline) {
     $g = Get-Process -Name 'GTA5_Enhanced' -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($g) {
         try {
-            $g.ProcessorAffinity = [IntPtr]1
+            $original = $g.ProcessorAffinity
+            $bits = $original.ToInt64()
+            $single = [IntPtr]($bits -band (-$bits))
+            if (!$bits -or $single -eq $original) { break }
+            $g.ProcessorAffinity = $single
             $pinned = $true
-            Log "pinned GTA5_Enhanced pid=$($g.Id) to CPU 0 for startup"
+            Log "backup pin on GTA5_Enhanced pid=$($g.Id) mask=$single"
         } catch {
-            Log ('pin to CPU 0 failed: ' + $_.Exception.Message)
+            Log ('backup pin failed: ' + $_.Exception.Message)
         }
         break
     }
     Start-Sleep -Milliseconds 60
 }
-if (-not $pinned) { Log 'warning: GTA5_Enhanced did not appear for pinning (continuing anyway)' }
+if ($managed) { Log 'startup watcher managing affinity' }
 
 $p = Wait-GameWindow $WindowTimeoutSec
 if ($p) {
+    if (!$pinned -or $p.Id -ne $g.Id) { Log "OK: window appeared (pid=$($p.Id))"; return }
     # Keep the pin through D3D12 init and loading: releasing right after the
     # window appears can hit the same deadlock during D3D12 setup. Release once
     # the working set shows the game is loaded (or after the maximum wait).
@@ -158,7 +165,10 @@ if ($p) {
     }
     try {
         $p.Refresh()
-        if (-not $p.HasExited) { $p.ProcessorAffinity = Get-FullMask; Log "released CPU pin (all cores, mask $((Get-FullMask).ToInt64())) on pid=$($p.Id) (WS=$([int]($p.WorkingSet64 / 1MB)) MB)" }
+        if (!$p.HasExited -and $p.ProcessorAffinity -eq $single) {
+            $p.ProcessorAffinity = $original
+            Log "restored mask $original on pid=$($p.Id)"
+        }
     } catch { Log ('affinity release failed: ' + $_.Exception.Message) }
     Log "OK: window appeared (pid=$($p.Id))"
     return

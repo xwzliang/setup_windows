@@ -1,312 +1,301 @@
 #requires -Version 5.1
-<#
-.SYNOPSIS
-Pins listed game processes to CPU 0 while they start, then releases them.
-
-.DESCRIPTION
-Some games deadlock during startup when their threads race across several CPU
-cores (see docs/gta-v-enhanced-startup-hang.md). Restricting the game process
-to a single core while it initialises makes startup deterministic; once the
-main window has been visible for a few seconds the pin is released and the
-game runs on all cores again.
-
-The games to watch are listed in pinned_games.txt next to this script
-(one exe name or path pattern per line, '*' wildcard, '#' comments).
-
-Actions:
-  watch    Run the watcher loop (used by the logon autostart .vbs).
-  install  Write the Startup .vbs, stop an old watcher, start a new one.
-  remove   Stop the watcher and delete the Startup .vbs.
-  status   Show the watch list, autostart and running watcher state.
-
-Use game_startup_pin.cmd as the entry point.
-#>
+# Use game_startup_pin.cmd. Only new processes in this session are eligible.
 param(
-    [ValidateSet('watch', 'install', 'remove', 'status')]
-    [string]$Action = 'watch',
-    [string]$ConfigFile = '',
+    [ValidateSet('watch', 'install', 'remove', 'status', 'check')]
+    [string]$Action = 'install',
+    [string]$Path,
+    [string]$ConfigFile = (Join-Path $PSScriptRoot 'pinned_games.txt'),
     [int]$PinReleaseDelaySec = 3,
     [int]$ReleaseWorkingSetMB = 1800,
     [int]$PostWindowMinPinSec = 10,
     [int]$PlateauSec = 12,
     [int]$PostWindowMaxPinSec = 90,
     [int]$PinTimeoutSec = 120,
-    [int]$PollMs = 50,
+    [ValidateRange(10, 1000)][int]$PollMs = 40,
     [int]$RunSeconds = 0
 )
 
-$ErrorActionPreference = 'Continue'
-if (-not $ConfigFile) { $ConfigFile = Join-Path $PSScriptRoot 'pinned_games.txt' }
+$ErrorActionPreference = 'Stop'
 $LogFile = Join-Path $env:LOCALAPPDATA 'GameStartupPin\startup-pin.log'
-$AutostartName = 'GameStartupPin-Autostart.vbs'
-$AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) $AutostartName
+$AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
+$Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+if ($Action -in 'install', 'remove', 'status' -and ($Path -or $PSBoundParameters.ContainsKey('ConfigFile'))) {
+    throw 'Use game_startup_pin.cmd install, remove or status without additional paths.'
+}
+$ConfigFile = [IO.Path]::GetFullPath($ConfigFile)
+$StopName = 'Local\GameStartupPin-' + $ConfigFile.Replace('\','/').ToLowerInvariant()
 
 function Write-Log([string]$msg) {
     try {
-        $dir = Split-Path -Parent $LogFile
-        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $msg
-        Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($LogFile))
+        Add-Content -LiteralPath $LogFile -Value ('{0:yyyy-MM-dd HH:mm:ss.fff} {1}' -f (Get-Date), $msg) -Encoding UTF8
     } catch { }
 }
 
-# Affinity mask with every logical CPU enabled (0xFF on 8 cores, -1 on 64+).
-function Get-FullMask {
-    $n = [Environment]::ProcessorCount
-    if ($n -ge 64) { return [IntPtr](-1) }
-    return [IntPtr]((1L -shl $n) - 1)
+function Read-Rules {
+    $rules = @{ Auto = $false; Include = @(); Exclude = @() }
+    foreach ($line in [IO.File]::ReadAllLines($ConfigFile)) {
+        $text = $line.Trim().Replace('/', '\')
+        if (!$text -or $text.StartsWith('#')) { continue }
+        if ($text -eq '@auto') { $rules.Auto = $true; continue }
+        if ($text.StartsWith('!')) { $rules.Exclude += $text.Substring(1).Trim() }
+        else { $rules.Include += $text }
+    }
+    return $rules
 }
 
-function Read-Patterns {
-    if (-not (Test-Path -LiteralPath $ConfigFile)) { return @() }
-    $out = @()
-    foreach ($line in (Get-Content -LiteralPath $ConfigFile -ErrorAction SilentlyContinue)) {
-        $t = $line.Trim()
-        if ($t -and -not $t.StartsWith('#')) { $out += $t }
+function Get-GameRule($rules, [string]$image) {
+    $image = $image.Replace('/', '\')
+    $name = [IO.Path]::GetFileName($image)
+    foreach ($pattern in $rules.Exclude) {
+        if ($name -like $pattern -or $image -like $pattern) { return "skip: !$pattern" }
     }
-    return $out
+    foreach ($pattern in $rules.Include) {
+        if ($name -like $pattern -or $image -like $pattern) { return "pin: $pattern" }
+    }
+    if (!$rules.Auto -or $name -notlike '*.exe') { return 'skip: no matching rule' }
+
+    # Match the running image, including custom Steam drives and UNC libraries.
+    # Never crawl game folders or open manifests on network shares.
+    if ($image -notmatch '\\(steamapps\\common|Epic Games|GOG Games|XboxGames|EA Games|Origin Games|Ubisoft Game Launcher\\games)\\[^\\]+\\' -and
+        $image -notmatch '^[a-z]:\\Games\\') { return 'skip: outside recognized libraries' }
+
+    if ($image -match '\\(Steamworks Shared|Steam Controller Configs|_?CommonRedist|Redist|Prereqs?|EasyAntiCheat[^\\]*|BattlEye|Engine\\Extras|Epic Games\\Launcher|Epic Online Services|Support|Tools|__?Installer|Installers?)\\' -or
+        $name -match 'launcher|bootstrap|crash(Handler|Report|Pad|Sender)|reporter|helper|webview|updater|patcher|anticheat|battleye|unins|redist|prereq|setup|install|overlay|benchmark|dedicatedserver|_BE\.exe$|^start_protected_game' -or
+        $name -match '^(steam|steamservice|steamwebhelper|GalaxyClient|EADesktop|UbisoftConnect|PlayGTAV|cmd|powershell|pwsh|conhost|wscript|cscript)\.exe$') {
+        return 'skip: launcher, helper or installer'
+    }
+    return 'pin: automatic game folder'
 }
 
 function Get-WatcherProcesses {
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
-        $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match 'GameStartupPin\.ps1'
-    }
+    # Only this repo's watcher in our session, never an editor or a status command.
+    $watch = '-File\s+"?' + [regex]::Escape($PSCommandPath) + '"?\s+(?:-Action\s+)?watch\s*$'
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe' AND SessionId=$Session" |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $watch }
 }
 
 function Stop-Watcher {
-    $stopped = @()
-    foreach ($w in @(Get-WatcherProcesses)) {
-        try {
-            Stop-Process -Id $w.ProcessId -Force -ErrorAction Stop
-            $stopped += $w.ProcessId
-        } catch { }
+    $workers = @(Get-WatcherProcesses)
+    if (!$workers.Count) { return }
+    try {
+        $signal = [Threading.EventWaitHandle]::OpenExisting($StopName)
+    } catch [Threading.WaitHandleCannotBeOpenedException] {
+        # The original watcher had no stop event. Only migrate it when idle.
+        if (Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue) {
+            throw 'Close the game before upgrading the legacy watcher.'
+        }
+        foreach ($worker in $workers) {
+            if ($worker.CommandLine -notmatch '-Action\s+watch\s*$') {
+                throw 'Watcher is starting. Retry in a few seconds.'
+            }
+            Stop-Process -Id $worker.ProcessId
+        }
+        return
     }
-    return $stopped
-}
-
-function Write-Autostart {
-    $lines = @(
-        "' Logon autostart: pins the games listed in pinned_games.txt to CPU 0 while they start,"
-        "' then releases them once their window is visible. Installed by game_startup_pin.cmd."
-        "' Delete this file or run game_startup_pin.cmd remove to disable."
-        'Set sh = CreateObject("WScript.Shell")'
-        ('sh.Run "powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File ""{0}"" -Action watch", 0, False' -f $PSCommandPath)
-    )
-    Set-Content -LiteralPath $AutostartPath -Value $lines -Encoding ASCII
+    try { [void]$signal.Set() } finally { $signal.Dispose() }
+    foreach ($worker in $workers) {
+        $process = Get-Process -Id $worker.ProcessId -ErrorAction SilentlyContinue
+        if ($process -and !$process.WaitForExit(5000)) { throw 'Watcher did not stop. Check the log.' }
+    }
 }
 
 function Invoke-Install {
-    $patterns = Read-Patterns
-    if ($patterns.Count -eq 0) {
-        Write-Host "No game patterns in $ConfigFile. Add at least one exe name, for example GTA5_Enhanced.exe."
-        return 1
-    }
-
-    $old = @(Stop-Watcher)
-    if ($old.Count -gt 0) {
-        Write-Host ("Stopped old watcher pid(s): " + ($old -join ', '))
-        Start-Sleep -Milliseconds 300
-    }
-
-    Write-Autostart
-
-    # Start through the same .vbs that runs at logon so it is fully detached.
-    Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $AutostartPath)
-
-    $watcher = $null
-    for ($i = 0; $i -lt 30; $i++) {
+    $rules = Read-Rules
+    if (!$rules.Auto -and !$rules.Include.Count) { throw "No games enabled in $ConfigFile" }
+    # Compile before stopping the existing watcher so a setup error leaves it running.
+    Add-Type -Path (Join-Path $PSScriptRoot 'GameProcessSnapshot.cs')
+    Stop-Watcher
+    $cmd = 'cmd.exe /d /c ""{0}\game_startup_pin.cmd" watch"' -f $PSScriptRoot
+    $vbs = 'CreateObject("WScript.Shell").Run "' + $cmd.Replace('"','""') + '", 0, False'
+    Set-Content -LiteralPath $AutostartPath -Value $vbs -Encoding Unicode
+    Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $AutostartPath) -WindowStyle Hidden
+    for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 200
-        $watcher = @(Get-WatcherProcesses) | Select-Object -First 1
-        if ($watcher) { break }
+        try {
+            $signal = [Threading.EventWaitHandle]::OpenExisting($StopName)
+            $signal.Dispose()
+            Invoke-Status
+            return
+        } catch [Threading.WaitHandleCannotBeOpenedException] { }
     }
-    if (-not $watcher) {
-        Write-Host "Watcher did not start. Check $LogFile or run the command again."
-        return 1
-    }
-
-    Write-Host ("Autostart: $AutostartPath")
-    Write-Host ("Watcher: running (pid {0})" -f $watcher.ProcessId)
-    Write-Host ("Watching: " + ($patterns -join ', '))
-    Write-Host ("Log: $LogFile")
-    return 0
-}
-
-function Invoke-Remove {
-    $old = @(Stop-Watcher)
-    if ($old.Count -gt 0) { Write-Host ("Stopped watcher pid(s): " + ($old -join ', ')) }
-    else { Write-Host 'Watcher was not running.' }
-
-    if (Test-Path -LiteralPath $AutostartPath) {
-        Remove-Item -LiteralPath $AutostartPath -Force
-        Write-Host ("Removed autostart: $AutostartPath")
-    } else {
-        Write-Host ("Autostart not present: $AutostartPath")
-    }
-    return 0
+    throw "Watcher did not start. Check $LogFile"
 }
 
 function Invoke-Status {
-    $patterns = Read-Patterns
-    Write-Host ("Config: $ConfigFile")
-    if ($patterns.Count -gt 0) { foreach ($p in $patterns) { Write-Host "  $p" } }
-    else { Write-Host '  (no entries)' }
-
-    if (Test-Path -LiteralPath $AutostartPath) { Write-Host ("Autostart: $AutostartPath") }
+    $rules = Read-Rules
+    Write-Host "Config: $ConfigFile"
+    Write-Host "Automatic game folders: $($rules.Auto)"
+    foreach ($p in $rules.Include) { Write-Host "  $p" }
+    foreach ($p in $rules.Exclude) { Write-Host "  !$p" }
+    if (Test-Path -LiteralPath $AutostartPath) { Write-Host "Autostart: $AutostartPath" }
     else { Write-Host 'Autostart: not installed' }
+    $workers = @(Get-WatcherProcesses)
+    if ($workers.Count) { Write-Host "Watcher: running (pid $($workers.ProcessId -join ', '))" }
+    else { Write-Host 'Watcher: not running' }
+    Write-Host "Log: $LogFile"
+    if (Test-Path -LiteralPath $LogFile) { Get-Content -LiteralPath $LogFile -Tail 5 }
+}
 
-    $w = @(Get-WatcherProcesses)
-    if ($w.Count -gt 0) {
-        Write-Host ("Watcher: running (pid " + (($w | ForEach-Object { $_.ProcessId }) -join ', ') + ")")
+function Start-Pin($id, $rules, $tracked) {
+    $p = $null
+    $keep = $false
+    try {
+        $p = [Diagnostics.Process]::GetProcessById($id)
+        if ($p.SessionId -ne $Session) { return }
+        $image = $p.MainModule.FileName
+        if (!$image) { return }
+        $rule = Get-GameRule $rules $image
+        if (!$rule.StartsWith('pin:')) { return }
+
+        # Keep this process handle for the whole pin, never reopen a recycled PID.
+        $null = $p.Handle
+        $original = $p.ProcessorAffinity
+        $bits = $original.ToInt64()
+        if (!$bits) { return }
+        $single = [IntPtr]($bits -band (-$bits))
+        if ($single -eq $original) {
+            # A game child can inherit our temporary restriction from its parent.
+            # Leave independently restricted processes alone.
+            if (!$tracked.Count) { return }
+            $parent = $tracked[[GameProcessSnapshot]::ParentOf($id)]
+            if (!$parent -or $parent.Single -ne $original -or $p.StartTime -lt $parent.PinnedAt) { return }
+            $original = $parent.Original
+        }
+        $state = @{
+            Process = $p; Id = $id; Name = $p.ProcessName; PinnedAt = Get-Date
+            Original = $original; Single = $single
+            WindowSeenAt = $null; PeakWS = 0L; LastGrowAt = $null; ReadyAt = $null
+        }
+        $p.ProcessorAffinity = $single
+        $tracked[$id] = $state
+        $keep = $true
+        Write-Log ("pinned {0} pid={1} mask={2} original={3} ({4})" -f $state.Name, $id, $single, $original, $rule)
+    } catch {
+        if ($rule -like 'pin:*') { Write-Log "could not pin pid=$id : $($_.Exception.Message)" }
+    } finally {
+        if ($p -and !$keep) { $p.Dispose() }
+    }
+}
+
+function Restore-Pin($t, $reason) {
+    $p = $t.Process
+    try {
+        $p.Refresh()
+        if ($p.HasExited) { return $true }
+        if ($p.ProcessorAffinity -ne $t.Single) {
+            Write-Log "affinity changed externally for $($t.Name) pid=$($t.Id), leaving it alone"
+            return $true
+        }
+        $p.ProcessorAffinity = $t.Original
+        Write-Log ("restored {0} pid={1} mask={2} after {3:0.0}s ({4})" -f $t.Name, $t.Id, $t.Original, ((Get-Date) - $t.PinnedAt).TotalSeconds, $reason)
+        return $true
+    } catch {
+        Write-Log "restore failed for pid=$($t.Id): $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Get-ReleaseReason($t, $now) {
+    $p = $t.Process
+    $p.Refresh()
+    if ($p.HasExited) { return 'exited' }
+    if (!$t.WindowSeenAt) {
+        if (($now - $t.PinnedAt).TotalSeconds -ge $PinTimeoutSec) { return 'no window timeout' }
+        if ($p.MainWindowHandle -eq 0) { return }
+        $t.WindowSeenAt = $now
+        $t.LastGrowAt = $now
+        Write-Log "window appeared for $($t.Name) pid=$($t.Id)"
+    }
+
+    # Keep the pin through graphics initialization, including small games
+    # whose working set will never reach the large-game threshold.
+    $elapsed = ($now - $t.WindowSeenAt).TotalSeconds
+    if ($elapsed -ge $PostWindowMaxPinSec) { return 'post-window timeout' }
+    $ws = $p.WorkingSet64
+    if ($ws -gt $t.PeakWS * 1.05) {
+        $t.PeakWS = $ws
+        $t.LastGrowAt = $now
+    }
+    if ($elapsed -lt $PostWindowMinPinSec) { return }
+    if ($ReleaseWorkingSetMB -gt 0 -and $ws -ge ([int64]$ReleaseWorkingSetMB * 1MB)) {
+        $reason = 'loaded'
+    } elseif (($now - $t.LastGrowAt).TotalSeconds -ge $PlateauSec) {
+        $reason = 'memory plateau'
     } else {
-        Write-Host 'Watcher: not running'
+        $t.ReadyAt = $null
+        return
     }
-
-    Write-Host ("Log: $LogFile")
-    if (Test-Path -LiteralPath $LogFile) {
-        Get-Content -LiteralPath $LogFile -Tail 3 | ForEach-Object { Write-Host ("  $_") }
-    }
-    return 0
+    if (!$t.ReadyAt) { $t.ReadyAt = $now }
+    if (($now - $t.ReadyAt).TotalSeconds -ge $PinReleaseDelaySec) { return $reason }
 }
 
 function Invoke-Watch {
-    $patterns = Read-Patterns
-    if ($patterns.Count -eq 0) { Write-Log 'no patterns in config -> exiting'; return }
-
-    # Fast path: all patterns are plain exe names -> Get-Process -Name (cheap).
-    $simpleNames = $true
-    foreach ($pat in $patterns) { if ($pat -match '[\*\\/]') { $simpleNames = $false; break } }
-    $names = @($patterns | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } | Select-Object -Unique)
-
-    function Get-Candidates {
-        if ($simpleNames) {
-            $list = @()
-            foreach ($n in $names) { $list += Get-Process -Name $n -ErrorAction SilentlyContinue }
-            return $list
-        }
-        $list = @()
-        foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
-            try {
-                $path = $p.Path
-                if (-not $path) { continue }
-                foreach ($pat in $patterns) {
-                    if ($path -like $pat) { $list += $p; break }
+    Add-Type -Path (Join-Path $PSScriptRoot 'GameProcessSnapshot.cs')
+    $snapshot = [GameProcessSnapshot]::new()
+    $stamp = [IO.File]::GetLastWriteTimeUtc($ConfigFile)
+    $rules = Read-Rules
+    $tracked = @{}
+    $created = $false
+    $stop = [Threading.EventWaitHandle]::new($false, 'ManualReset', $StopName, [ref]$created)
+    if (!$created) { $stop.Dispose(); throw 'This watcher is already running.' }
+    try {
+        $null = $snapshot.Poll()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $nextReload = 0
+        $nextUpdate = 0
+        Write-Log "watcher started pid=$PID auto=$($rules.Auto) CPUs=$([Environment]::ProcessorCount) pollMs=$PollMs"
+        while (!$stop.WaitOne($PollMs)) {
+            if ($RunSeconds -gt 0 -and $clock.Elapsed.TotalSeconds -ge $RunSeconds) { break }
+            if ($clock.ElapsedMilliseconds -ge $nextReload) {
+                $nextReload = $clock.ElapsedMilliseconds + 1000
+                $latest = [IO.File]::GetLastWriteTimeUtc($ConfigFile)
+                if ($latest -ne $stamp) {
+                    try {
+                        $rules = Read-Rules
+                        $stamp = $latest
+                        Write-Log "rules reloaded auto=$($rules.Auto)"
+                    } catch { Write-Log "keeping previous rules: $($_.Exception.Message)" }
                 }
-            } catch { }
-        }
-        return $list
-    }
-
-    $tracked = @{}   # pid -> state hashtable
-    $ignored = @{}   # pid -> $true (pre-existing, not pinnable, or already released)
-
-    # Processes already running when the watcher starts are NOT touched
-    # (prevents pinning a game that is already in play after a watcher restart).
-    foreach ($p in @(Get-Candidates)) {
-        $ignored[$p.Id] = $true
-        Write-Log ("pre-existing {0} pid={1} ignored" -f $p.ProcessName, $p.Id)
-    }
-
-    $startedAt = Get-Date
-    Write-Log ("watcher started: patterns=[{0}] cores={1} pollMs={2}" -f ($patterns -join ', '), [Environment]::ProcessorCount, $PollMs)
-
-    while ($true) {
-        if ($RunSeconds -gt 0 -and ((Get-Date) - $startedAt).TotalSeconds -ge $RunSeconds) { Write-Log 'run time reached -> exiting'; break }
-
-        # 1) discover newly started matching processes and pin them immediately
-        foreach ($p in @(Get-Candidates)) {
-            $key = $p.Id
-            if ($tracked.ContainsKey($key) -or $ignored.ContainsKey($key)) { continue }
-            try {
-                $p.Refresh()
-                $p.ProcessorAffinity = [IntPtr]1
-                $tracked[$key] = @{
-                    Pid = $key; Name = $p.ProcessName; PinnedAt = Get-Date
-                    WindowSeenAt = $null; PeakWS = [int64]0; LastGrowAt = $null
-                    ReadyAt = $null; ReadyReason = $null; Released = $false
-                }
-                Write-Log ("pinned {0} pid={1} to CPU 0 for startup" -f $p.ProcessName, $key)
-            } catch {
-                $ignored[$key] = $true
-                Write-Log ("could not pin {0} pid={1}: {2}" -f $p.ProcessName, $key, $_.Exception.Message)
             }
-        }
 
-        # 2) release the pin once the window has been up for a few seconds
-        foreach ($key in @($tracked.Keys)) {
-            $t = $tracked[$key]
-            $p = Get-Process -Id $key -ErrorAction SilentlyContinue
-            if (-not $p) {
-                $ignored[$key] = $true
-                $tracked.Remove($key)
-                Write-Log ("{0} pid={1} exited (pin {2:0.0}s, released={3})" -f $t.Name, $key, ((Get-Date) - $t.PinnedAt).TotalSeconds, $t.Released)
-                continue
+            foreach ($id in $snapshot.Poll()) {
+                Start-Pin $id $rules $tracked
             }
-            if ($t.Released) { continue }
-
+            if (!$tracked.Count -or $clock.ElapsedMilliseconds -lt $nextUpdate) { continue }
+            $nextUpdate = $clock.ElapsedMilliseconds + 250
             $now = Get-Date
-            if (-not $t.WindowSeenAt) {
-                try {
-                    $p.Refresh()
-                    if ($p.MainWindowHandle -ne 0) {
-                        $t.WindowSeenAt = $now
-                        $t.PeakWS = [int64]$p.WorkingSet64
-                        $t.LastGrowAt = $now
-                        Write-Log ("window appeared for {0} pid={1} after {2:0.0}s -> holding pin until loaded" -f $t.Name, $key, ($now - $t.PinnedAt).TotalSeconds)
-                    }
-                } catch { }
-            }
-
-            if (-not $t.WindowSeenAt) {
-                if (($now - $t.PinnedAt).TotalSeconds -ge $PinTimeoutSec) {
-                    try { $p.ProcessorAffinity = Get-FullMask } catch { }
-                    Write-Log ("timeout: no window after {0}s for {1} pid={2} -> pin released (game may be hung)" -f $PinTimeoutSec, $t.Name, $key)
-                    $t.Released = $true
+            foreach ($id in @($tracked.Keys)) {
+                $t = $tracked[$id]
+                try { $reason = Get-ReleaseReason $t $now }
+                catch { $reason = 'process unavailable' }
+                if ($reason -and (Restore-Pin $t $reason)) {
+                    $t.Process.Dispose()
+                    $tracked.Remove($id)
                 }
-                continue
-            }
-
-            # Hold the pin through the D3D12 init / loading phase too: releasing right
-            # after the window appears can hit the same deadlock during D3D12 setup.
-            # Release once the process is clearly loaded (working set above the
-            # threshold), or when the working set has stopped growing (small games),
-            # or after a maximum wait.
-            $ws = [int64]0
-            try { $p.Refresh(); $ws = [int64]$p.WorkingSet64 } catch { }
-            if ($ws -gt [int64]($t.PeakWS * 1.05)) { $t.PeakWS = $ws; $t.LastGrowAt = $now }
-            $sinceWindow = ($now - $t.WindowSeenAt).TotalSeconds
-
-            if (-not $t.ReadyAt) {
-                $reason = $null
-                if ($sinceWindow -ge $PostWindowMinPinSec) {
-                    if ($ReleaseWorkingSetMB -gt 0 -and $ws -ge ([int64]$ReleaseWorkingSetMB * 1MB)) { $reason = 'loaded' }
-                    elseif ($sinceWindow -ge $PlateauSec -and (($now - $t.LastGrowAt).TotalSeconds -ge $PlateauSec)) { $reason = 'plateau' }
-                    elseif ($sinceWindow -ge $PostWindowMaxPinSec) { $reason = 'max wait' }
-                }
-                if ($reason) {
-                    $t.ReadyAt = $now
-                    $t.ReadyReason = $reason
-                    Write-Log ("{0} pid={1} ready ({2}: WS={3} MB, {4:0.0}s after window) -> releasing pin in {5}s" -f $t.Name, $key, $reason, [int]($ws / 1MB), $sinceWindow, $PinReleaseDelaySec)
-                }
-            }
-
-            if ($t.ReadyAt -and (($now - $t.ReadyAt).TotalSeconds -ge $PinReleaseDelaySec)) {
-                try {
-                    $p.ProcessorAffinity = Get-FullMask
-                    Write-Log ("released CPU pin on {0} pid={1} (all cores, after {2:0.0}s pinned)" -f $t.Name, $key, ($now - $t.PinnedAt).TotalSeconds)
-                } catch {
-                    Write-Log ("affinity release failed on {0} pid={1}: {2}" -f $t.Name, $key, $_.Exception.Message)
-                }
-                $t.Released = $true
             }
         }
-
-        Start-Sleep -Milliseconds $PollMs
+    } finally {
+        foreach ($t in $tracked.Values) {
+            $null = Restore-Pin $t 'watcher stopping'
+            $t.Process.Dispose()
+        }
+        $stop.Dispose()
+        Write-Log 'watcher stopped'
     }
 }
 
 switch ($Action) {
-    'install' { exit (Invoke-Install) }
-    'remove'  { exit (Invoke-Remove) }
-    'status'  { exit (Invoke-Status) }
+    'install' { Invoke-Install }
+    'remove'  {
+        Stop-Watcher
+        if (Test-Path -LiteralPath $AutostartPath) { Remove-Item -LiteralPath $AutostartPath }
+        Write-Host 'Watcher and logon autostart removed.'
+    }
+    'status'  { Invoke-Status }
     'watch'   { Invoke-Watch }
+    'check'   {
+        if (!$Path) { throw 'Usage: game_startup_pin.cmd check "C:\Games\Title\Game.exe"' }
+        Write-Host "$(Get-GameRule (Read-Rules) $Path) -- $Path"
+    }
 }

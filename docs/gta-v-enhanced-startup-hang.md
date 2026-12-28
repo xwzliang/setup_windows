@@ -13,11 +13,9 @@ was ruled out, and the fix that is now installed by the scripts in this repo.
 - It is a **startup thread-race deadlock inside the RUNE crack's proxy DLLs**
   (game folder `version.dll` → `RUNE64.dll` → `socialclub.dll`), not a Windows,
   Steam, driver or saved-state problem.
-- **Fix:** restrict `GTA5_Enhanced.exe` to **CPU 0** from the moment it is
-  created until it has finished loading (window up and working set past
-  ~1.8 GB, ~30 s), then release it to all cores. A generic logon watcher
-  (`GameStartupPin.ps1`) does this for every exe listed in `pinned_games.txt`,
-  no matter how the game is launched.
+- **Workaround tested here:** restrict `GTA5_Enhanced.exe` to one CPU as
+  soon as the watcher sees it, then restore its original CPU allocation
+  once loading settles. See the [current watcher behavior](#fix) below.
 - The window opened on a **secondary virtual display** (at x=1920) instead of
   the primary monitor, so a small watcher (`Center-GTAV.ps1`) re-centres it.
 - Reducing the VM from 64 to 8 cores (one CCD) **did not remove the need for
@@ -145,40 +143,33 @@ hangs on that too. Write it with
 
 ## Fix
 
-### 1. Startup CPU pin — generic, works for any game
+### 1. Automatic game startup watcher
 
-`GameStartupPin.ps1` runs hidden at logon (`Startup\GameStartupPin-Autostart.vbs`).
+The logon entry starts `game_startup_pin.cmd watch` in the current user
+session. It takes an initial snapshot to ignore applications already running.
+Every 40 ms it checks process IDs and opens only new processes to match paths.
+A game can execute code before detection. This is a timing workaround for
+certain startup hangs, with no guarantee of catching a race in the first
+instructions or resolving an existing deadlock.
 
-1. Every 50 ms it checks for processes whose exe name/path matches
-   `pinned_games.txt` (default: `GTA5_Enhanced.exe`).
-2. A newly created matching process is immediately restricted to CPU 0
-   (`ProcessorAffinity = 1`).
-3. The pin is held while the game starts **and loads**. It is released
-   (`(1 << cores) - 1`, e.g. `0xFF` on 8 cores) once the main window exists
-   and one of these is true:
-   - the working set is at least 1800 MB (GTA V: reached ~10 s after the
-     window) — the `loaded` case, released 3 s later;
-   - the working set has not grown by more than 5 % for 12 s after the
-     window (small games) — the `plateau` case;
-   - 90 s have passed since the window appeared — the `max wait` case.
-4. If no window appears within 120 s the pin is released anyway and the log
-   notes the timeout.
-5. Processes already running when the watcher starts are ignored, so
-   restarting the watcher during a game session is safe.
+1. [Rules](../pinned_games.txt) are case-insensitive. An exclusion prefixed
+   with `!` wins, followed by explicit names or full path patterns. The
+   `@auto` rule then checks [known libraries](../README.md#games-that-hang-during-startup)
+   and skips common helpers. Changes are read about once per second.
+2. The watcher saves the process's affinity mask and pins it to its first
+   allowed CPU. If a matching child inherits the temporary single-CPU mask
+   from a tracked parent, it uses the parent's saved allocation for release.
+   Independently single-CPU processes keep their existing restriction.
+3. After a window appears the watcher waits at least 10 seconds, then looks
+   for a working set of at least 1800 MB or 12 seconds without more than
+   5% growth. It waits another 3 seconds while that condition holds.
+4. The watcher restores the original mask after loading, after 90 seconds
+   with a window, or after 120 seconds without a window. It also restores
+   active pins during normal removal or reinstallation. If another tool has
+   changed the mask, the watcher leaves that change alone.
 
-Because it watches process creation, it works no matter how the game is
-started: original shortcut, the centred launcher, Steam, Epic, a Rockstar
-launcher, anything.
-
-Why this fixes it: on a single core the game's threads are scheduled one after
-another, so the first thread through the crack's init path takes the lock and
-finishes before the others race it.
-
-Config (`pinned_games.txt`, one entry per line, `*` wildcard, `#` comments):
-
-```text
-GTA5_Enhanced.exe
-```
+The examples below record the original GTA V investigation. Log messages
+and timing may differ with the current watcher.
 
 Log: `%LOCALAPPDATA%\GameStartupPin\startup-pin.log`.
 
@@ -198,9 +189,8 @@ runs `Launch-GTAV.ps1`, which:
 - exits if the game already has a window; kills stuck leftovers otherwise,
 - snapshots `settings.xml`, `Profiles` (saves) and the RUNE emu profile into
   `%USERPROFILE%\GTAV_state_backups\auto\<timestamp>\` (keeps the last 5),
-- starts `PlayGTAV.exe`, pins `GTA5_Enhanced.exe` to CPU 0 as a backup for the
-  watcher, waits up to 90 s for the window, holds the pin until the working
-  set reaches 1800 MB (or 90 s after the window), then releases it,
+- starts `PlayGTAV.exe` and waits up to 90 s for the window. The watcher
+  manages the CPU allocation. A backup pin runs only if the watcher is absent,
 - shows a popup if the game still does not start.
 
 Log: `%LOCALAPPDATA%\GTAV_Tools\launch.log`.
@@ -222,7 +212,8 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 | --- | --- |
 | `game_startup_pin.cmd` | Entry point: `install` (default), `remove`, `status` for the generic watcher. |
 | `GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
-| `pinned_games.txt` | Watch list (exe names or path patterns). |
+| `GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
+| `pinned_games.txt` | Automatic detection, explicit matches and exclusions. |
 | `gta_v_setup.cmd` | Entry point: `install` (default), `remove`, `status` for the GTA V launcher, centring autostart and pin rule. |
 | `Setup-GTAV.ps1` | Writes the Startup/Desktop `.vbs` launchers and restarts the centring watcher. |
 | `Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
@@ -241,8 +232,8 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 .\gta_v_setup.cmd install "D:\Games\Grand Theft Auto V Enhanced"   # custom install folder
 ```
 
-To protect another game, add its main exe name (the one that opens the window)
-to `pinned_games.txt`; nothing else is needed.
+Preview a rule with `.\game_startup_pin.cmd check "C:\Games\Title\Title.exe"`.
+Add an explicit name or path to `pinned_games.txt` for games outside known folders.
 
 ## Verification (2026-12-28, 8 vCPU, unpinned launch path)
 
@@ -289,20 +280,17 @@ release automatically". None does exactly that:
 | Process Lasso (Bitsum) | freeware, closed source | Per-process CPU affinity rules applied at start | Persistent, not open source |
 | `start /affinity 1 game.exe`, Task Manager | built into Windows | Static affinity | Persistent and manual |
 
-So the watcher here is a small purpose-built complement; it is only ~250 lines
-of PowerShell and has no dependencies.
+The watcher uses Windows PowerShell 5.1 and compiles a small C# helper at startup.
 
 ## Notes and limitations
 
 - The watcher runs as the logged-in user. Games started with *Run as
   administrator* cannot be opened by it (the log shows `could not pin ... :
   Access is denied`); run the watcher elevated as well in that case.
-- Plain exe names use a cheap `Get-Process -Name` poll. Wildcard/path patterns
-  fall back to enumerating all processes each poll; prefer exe names.
 - Startup takes ~30 s while pinned (17 s to the window + ~10 s loading); after
   the release the game runs on all cores normally.
-- Well-behaved games are never touched — only exes listed in
-  `pinned_games.txt` are pinned.
+- Automatic detection can include games that do not need the workaround.
+  Add `!Game.exe` to exclude a game or comment out `@auto`.
 - The original `Grand Theft Auto V Enhanced.lnk` works again because the
   watcher pins any launch; the desktop `GTA V (Centered).vbs` adds the state
   snapshot and the failure popup.

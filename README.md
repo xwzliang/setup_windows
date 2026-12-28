@@ -14,20 +14,41 @@ PowerShell scripts for you.
 | `.\keyboard_setup.cmd` | Start the default AutoHotkey layout and add a startup shortcut. |
 | `.\keyboard_setup.cmd mac` | Set up the Mac keyboard layout instead. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
-| `.\game_startup_pin.cmd` | Install the logon startup-pin watcher for the games listed in `pinned_games.txt` and start it now. |
+| `.\game_startup_pin.cmd` | Start the game watcher now and at login. Run again after updating its code. |
+| `.\game_startup_pin.cmd check "C:\Games\Title\Title.exe"` | Preview the matching rule without launching the game. |
 | `.\game_startup_pin.cmd status` | Show the watch list and whether the watcher is running. |
 | `.\game_startup_pin.cmd remove` | Stop the watcher and delete its logon autostart. |
 | `.\gta_v_setup.cmd` | Set up the GTA V Enhanced centred launcher, centring watcher and startup-pin rule. |
 | `.\gta_v_setup.cmd remove` | Remove the GTA V desktop launcher and centring autostart. |
 
-## Game startup hang (GTA V Enhanced)
+## Games that hang during startup
 
-Some games deadlock during startup when their threads race across CPU cores.
-`.\game_startup_pin.cmd` installs a logon watcher that pins every game listed
-in `pinned_games.txt` to CPU 0 while it starts and releases it to all cores
-once its window is visible. It works however the game is launched (desktop
-shortcut, Steam, launcher). To protect another game, add its main exe name to
-`pinned_games.txt`.
+Run `.\game_startup_pin.cmd` once, then start games normally. The watcher
+temporarily limits a newly detected game to one of its allowed logical CPUs.
+It restores the original CPU allocation after the game window appears and
+loading settles, on timeout, or when you stop or reinstall the watcher.
+It leaves already-running games alone.
+
+The default `@auto` rule covers `C:\Games`, `C:\games` and the equivalent
+folder on any drive, including subfolders. It also recognizes Steam
+(`steamapps\common`, including network libraries), Epic Games, GOG Games,
+XboxGames, EA Games, Origin Games and Ubisoft Game Launcher game folders.
+Common launchers, installers, crash reporters and anti-cheat helpers are
+skipped. Matching uses the running executable's path, so it needs no library
+scan or shortcut changes.
+
+Edit [pinned_games.txt](pinned_games.txt) to adjust the rules. Changes apply
+to new launches within about one second. Exclusions such as `!Example.exe`
+take priority over explicit names or path patterns, then automatic detection.
+Comment out `@auto` to use only explicit rules. Use `check` to preview a path
+and `status` to see recent activity.
+
+Folder matching is a heuristic. Some games start more slowly on one CPU or
+hang before the watcher sees them. The watcher checks new process IDs about
+every 40 ms and cannot change protected or elevated processes it cannot open.
+See [the watcher notes](docs/gta-v-enhanced-startup-hang.md#fix) for timing
+and limitations. Run `.\tests\test_game_startup_pin.cmd` to test with temporary
+processes on a machine with at least two available logical CPUs.
 
 `.\gta_v_setup.cmd` additionally installs the GTA V Enhanced centred launcher
 (`GTA V (Centered).vbs` on the desktop, which snapshots settings and saves

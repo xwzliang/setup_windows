@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 $Here         = $PSScriptRoot
 $CenterScript = Join-Path $Here 'Center-GTAV.ps1'
 $LaunchScript = Join-Path $Here 'Launch-GTAV.ps1'
-$PinScript    = Join-Path $Here 'GameStartupPin.ps1'
+$PinScript    = Join-Path $Here 'game_startup_pin.cmd'
 $ConfigFile   = Join-Path $Here 'pinned_games.txt'
 $StartupDir   = [Environment]::GetFolderPath('Startup')
 $DesktopDir   = [Environment]::GetFolderPath('Desktop')
@@ -88,7 +88,7 @@ function Invoke-Install {
         Add-Content -LiteralPath $ConfigFile -Value $PinnedGame -Encoding ASCII
         Write-Host "Added $PinnedGame to pinned_games.txt"
     }
-    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $PinScript -Action install
+    & $PinScript install
     if ($LASTEXITCODE -ne 0) { Write-Host 'Installing the startup-pin watcher failed.'; return 1 }
 
     # 2) centring watcher at logon + desktop launcher

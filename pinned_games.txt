@@ -1,14 +1,16 @@
-# GameStartupPin - games whose startup gets pinned to CPU 0 and then released
-# once their window appears (prevents startup thread-race deadlocks, see
-# docs/gta-v-enhanced-startup-hang.md).
+# Reloaded automatically. Use game_startup_pin.cmd check "D:\Games\Title\Title.exe"
+# to see the matching rule without starting a game.
 #
-# One entry per line. An entry is either:
-#   - an exe name:            GTA5_Enhanced.exe
-#   - a full path pattern:    C:\Games\*\*.exe      ( * is a wildcard )
-# Lines starting with # are comments. Case-insensitive.
-#
-# Prefer plain exe names: they are matched with a cheap Get-Process -Name poll.
-# Add the main executable (the one that opens the game window) for any other
-# game that hangs at startup on this VM.
+# @auto covers common game libraries and drive-root Games folders, including
+# C:\Games and C:\games. Matching is case-insensitive and includes subfolders.
+# Comment it out for explicit rules only. One name or full path pattern per line.
+# ! exclusions win over explicit rules, which win over automatic detection.
+# Examples:
+#   MyGame.exe
+#   D:\Custom Library\*\*-Win64-Shipping.exe
+#   !SomeGame.exe
+#   !D:\Games\My Tools\*
 
+@auto
 GTA5_Enhanced.exe
+GTA5.exe
