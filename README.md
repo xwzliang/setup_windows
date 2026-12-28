@@ -78,12 +78,17 @@ a restart. Workstation setup leaves the hostname alone.
 | Task | Command |
 | --- | --- |
 | Preview a new name | `.\rename_hostname.cmd DEV-PC` |
-| Apply from an administrator terminal | `.\rename_hostname.cmd DEV-PC -Apply` |
+| Apply from PowerShell or Command Prompt | `.\rename_hostname.cmd DEV-PC -Apply` |
 | Preview through the package manager | `.\setup.cmd configure hostname -Hostname DEV-PC` |
 
 Replace `DEV-PC` with the name you want. Use 1–15 ASCII letters, digits
 or internal hyphens. The name cannot be all digits. The 15-character
 limit keeps the name compatible with [Windows NetBIOS naming rules](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/naming-conventions-for-computer-domain-site-ou).
+
+Run the apply command from a regular terminal. Approve the Windows User
+Account Control prompt or supply administrator credentials if asked.
+Only the rename runs elevated. Previews, unchanged names and already
+elevated sessions require no prompt.
 
 Restart Windows when convenient to activate the new name. Setup never
 restarts the PC. Repeating the same name is safe. If a different rename

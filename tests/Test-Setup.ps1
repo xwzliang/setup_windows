@@ -142,8 +142,21 @@ function Test-HostnameApply {
     $WhatIfPreference = $true
     $active = [Environment]::MachineName
     $target = if ($active -eq 'Test-PC') { 'Other-PC' } else { 'Test-PC' }
-    $state = @{ Configured = $active; Calls = 0; Fail = $false }
+    $state = @{ Configured = $active; Calls = 0; Fail = $false; Admin = $false; Prompts = 0 }
     function Get-ItemPropertyValue($LiteralPath, $Name) { $state.Configured }
+    function Test-SetupAdministrator { $state.Admin }
+    function Start-Process {
+        param($FilePath, $ArgumentList, $WorkingDirectory, $Verb, $WindowStyle, [switch]$Wait, [switch]$PassThru)
+        $state.Prompts++
+        Assert-Setup ($Verb -eq 'RunAs' -and $Wait -and $PassThru) 'Expected synchronous elevation'
+        Assert-Setup ($FilePath -eq "$PSHOME\powershell.exe" -and $WorkingDirectory -eq $PSHOME) 'Unexpected elevation path'
+        $expected = "-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -Command `"Rename-Computer -NewName '$target' -Force -ErrorAction Stop`""
+        Assert-Setup ($ArgumentList -eq $expected) 'Unexpected elevated command'
+        if ($state.Cancel) { throw [ComponentModel.Win32Exception]::new(1223) }
+        if ($state.Fail) { return [pscustomobject]@{ ExitCode = 1 } }
+        if (!$state.SkipChange) { $state.Configured = $target }
+        return [pscustomobject]@{ ExitCode = 0 }
+    }
     function Rename-Computer {
         [CmdletBinding()]
         param([string]$NewName, [switch]$Force, [switch]$PassThru)
@@ -155,7 +168,25 @@ function Test-HostnameApply {
     $configure = Join-Path $repo 'packages\hostname\Configure-Hostname.ps1'
     $null = & $configure -Hostname $target -Preview
     $null = & $configure -Hostname $active
-    Assert-Setup ($state.Calls -eq 0) 'Preview or unchanged hostname attempted a rename'
+    Assert-Setup ($state.Calls -eq 0 -and $state.Prompts -eq 0) 'Preview or unchanged hostname attempted a rename'
+    foreach ($case in @{ Cancel = 'canceled'; Fail = 'exit 1'; SkipChange = 'did not record' }.GetEnumerator()) {
+        $state[$case.Key] = $true
+        try {
+            $null = & $configure -Hostname $target
+            throw "Unexpected elevation success for $($case.Key)"
+        } catch {
+            if ($_ -notmatch $case.Value) { throw }
+        } finally {
+            $state[$case.Key] = $false
+        }
+    }
+    $result = & $configure -Hostname $target
+    Assert-Setup ($state.Prompts -eq 4 -and $state.Calls -eq 0 -and $result -match 'Restart Windows') 'UAC rename failed'
+    $null = & $configure -Hostname $target
+    Assert-Setup ($state.Prompts -eq 4) 'Pending rename requested elevation again'
+
+    $state.Configured = $active
+    $state.Admin = $true
     $result = & $configure -Hostname $target
     Assert-Setup ($state.Configured -eq $target -and $result -match 'Restart Windows') 'Rename failed'
     $result = & $configure -Hostname $target
@@ -174,7 +205,8 @@ function Test-HostnameApply {
     } catch {
         if ($_ -notmatch 'Simulated denial') { throw }
     }
-    Write-Host 'Passed simulated hostname rename and pending restart checks'
+    Assert-Setup ($state.Prompts -eq 4) 'Already elevated session requested approval again'
+    Write-Host 'Passed simulated elevation, cancellation, hostname rename and pending restart checks'
 }
 
 function Assert-Layout($file) {

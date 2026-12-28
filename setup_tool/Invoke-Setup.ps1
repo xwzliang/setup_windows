@@ -14,6 +14,12 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Catalog.ps1"
 
+function Test-SetupAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
 if ($Action -in 'list', 'search') {
     if ($Action -eq 'list' -and $Package) { throw 'Usage: setup.cmd list [-Json]' }
     $query = ("$Package " + ($Arguments -join ' ')).Trim().Replace('\', '/')

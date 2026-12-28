@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 
 # Windows keeps the new computer name here until it becomes active at restart.
 $active = [Environment]::MachineName
-$configured = Get-ItemPropertyValue -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' -Name ComputerName
+$nameKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName'
+$configured = Get-ItemPropertyValue -LiteralPath $nameKey -Name ComputerName
 Write-Output "Current hostname: $active"
 if ($configured -ne $active) {
     Write-Output "Pending hostname: $configured. Restart Windows to finish the rename."
@@ -30,14 +31,39 @@ if ($configured -ne $active) {
 }
 if ($Preview) {
     Write-Output "Rename $active to $Hostname. A manual restart will be required."
-    Write-Output "From an administrator terminal, run .\rename_hostname.cmd $Hostname -Apply"
+    Write-Output "Run .\rename_hostname.cmd $Hostname -Apply and approve the Windows prompt if asked."
     return
 }
 
-try {
+if (Test-SetupAdministrator) {
     $result = Rename-Computer -NewName $Hostname -Force -PassThru -ErrorAction Stop
-} catch {
-    throw "Rename failed. Run .\rename_hostname.cmd $Hostname -Apply as administrator. $($_.Exception.Message)"
+    if (!$result.HasSucceeded) { throw "Windows could not rename $active to $Hostname." }
+} else {
+    Write-Output "Requesting administrator approval to rename $active to $Hostname."
+    # Elevate only the built-in cmdlet. The validated name contains only
+    # ASCII letters, digits and hyphens. Never forward the caller's command line.
+    $command = "Rename-Computer -NewName '$Hostname' -Force -ErrorAction Stop"
+    $options = @{
+        FilePath = Join-Path $PSHOME 'powershell.exe'
+        ArgumentList = "-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -Command `"$command`""
+        WorkingDirectory = $PSHOME
+        Verb = 'RunAs'
+        WindowStyle = 'Hidden'
+        Wait = $true
+        PassThru = $true
+    }
+    try {
+        $process = Start-Process @options
+    } catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause.NativeErrorCode -eq 1223) { throw 'Administrator approval was canceled. No rename was requested.' }
+        throw "Could not request administrator approval. $($cause.Message)"
+    }
+    if ($process.ExitCode -ne 0) {
+        throw "Elevated rename failed (exit $($process.ExitCode)). Run .\rename_hostname.cmd $Hostname -Apply in an administrator terminal for Windows error details."
+    }
 }
-if (!$result.HasSucceeded) { throw "Windows could not rename $active to $Hostname." }
+if ((Get-ItemPropertyValue -LiteralPath $nameKey -Name ComputerName) -ne $Hostname) {
+    throw "Windows did not record $Hostname as the pending hostname."
+}
 Write-Output "Restart Windows when ready to change the hostname from $active to $Hostname."
