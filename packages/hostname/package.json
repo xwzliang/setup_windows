@@ -1,0 +1,6 @@
+{
+  "description": "Rename this PC without restarting Windows.",
+  "configure": "Configure-Hostname.ps1",
+  "supportsPreview": true,
+  "parameters": ["Hostname"]
+}

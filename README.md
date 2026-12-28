@@ -25,6 +25,26 @@ choice before installing desktop apps, global agent instructions and
 keyboard shortcuts. Pass a layout name for unattended setup, for example
 `.\setup_windows.cmd alt`. With closed input, setup uses `win`.
 
+## Rename this PC
+
+Run `.\rename_hostname.cmd` to see the active hostname and any name pending
+a restart. Workstation setup leaves the hostname alone.
+
+| Task | Command |
+| --- | --- |
+| Preview a new name | `.\rename_hostname.cmd DEV-PC` |
+| Apply from an administrator terminal | `.\rename_hostname.cmd DEV-PC -Apply` |
+| Preview through the package manager | `.\setup.cmd configure hostname -Hostname DEV-PC` |
+
+Replace `DEV-PC` with the name you want. Use 1–15 ASCII letters, digits
+or internal hyphens. The name cannot be all digits. The 15-character
+limit keeps the name compatible with [Windows NetBIOS naming rules](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/naming-conventions-for-computer-domain-site-ou).
+
+Restart Windows when convenient to activate the new name. Setup never
+restarts the PC. Repeating the same name is safe. If a different rename
+is already pending, restart before requesting another. This command
+targets the local PC and does not supply [domain credentials](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/rename-computer?view=powershell-5.1#-domaincredential).
+
 ## Other commands
 
 The commands in the table apply changes immediately.

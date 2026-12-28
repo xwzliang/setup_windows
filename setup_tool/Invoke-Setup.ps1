@@ -4,6 +4,7 @@ param(
     [string]$Action = 'list',
     [Parameter(Position=1)][string]$Package,
     [Parameter(Position=2)][ValidateSet('win', 'alt', 'mac', 'default')][string]$Layout = 'win',
+    [ValidateNotNullOrEmpty()][string]$Hostname,
     [ValidateNotNullOrEmpty()][string]$HomeDirectory = $HOME,
     [ValidateNotNullOrEmpty()][string]$StartupDirectory,
     [switch]$Apply
@@ -34,6 +35,7 @@ $parameters = @{
     HomeDirectory = [IO.Path]::GetFullPath($HomeDirectory)
 }
 if ($StartupDirectory) { $parameters.StartupDirectory = [IO.Path]::GetFullPath($StartupDirectory) }
+if ($Hostname) { $parameters.Hostname = $Hostname }
 $apps = @()
 $buckets = @{}
 $steps = @()
@@ -52,7 +54,12 @@ foreach ($name in $names) {
         foreach ($key in $item.parameters) {
             if ($parameters.ContainsKey($key)) { $options[$key] = $parameters[$key] }
         }
-        $steps += [pscustomobject]@{ Name = $name; Script = $script; Options = $options }
+        $steps += [pscustomobject]@{
+            Name = $name
+            Script = $script
+            Options = $options
+            SupportsPreview = $item.supportsPreview
+        }
     }
 }
 if ($Action -eq 'show') {
@@ -73,6 +80,11 @@ if ($apps) {
 }
 foreach ($bucket in $buckets.Keys) { Write-Output "Add bucket: $bucket ($($buckets[$bucket]))" }
 foreach ($step in $steps) {
+    if (!$Apply -and $step.SupportsPreview) {
+        $options = $step.Options
+        & $step.Script @options -Preview
+        continue
+    }
     if ($Apply -and $step.Name -eq 'keyboard' -and !$PSBoundParameters.ContainsKey('Layout')) {
         $step.Options.Layout = & "$catalog\keyboard\Select-Layout.ps1"
     }

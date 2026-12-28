@@ -39,6 +39,67 @@ function Invoke-Entry([string]$Name, [string[]]$Arguments, [switch]$ExpectFailur
     return $output
 }
 
+function Test-Hostname {
+    $active = [Environment]::MachineName
+    $status = Invoke-Entry rename_hostname
+    Assert-Setup ($status.Contains("Current hostname: $active")) 'Missing hostname status'
+    $null = Invoke-Entry rename_hostname @('-Apply') -ExpectFailure
+    foreach ($invalid in '123', 'bad.name', 'bad name', 'name-', 'abcdefghijklmnop') {
+        $null = Invoke-Entry rename_hostname @($invalid) -ExpectFailure
+    }
+    $null = Invoke-Entry setup @('configure', 'keyboard', '-Hostname', 'Test-PC') -ExpectFailure
+    $target = if ($active -eq 'Test-PC') { 'Other-PC' } else { 'Test-PC' }
+    if ($status -notmatch 'Pending hostname') {
+        $preview = Invoke-Entry rename_hostname @($target)
+        Assert-Setup ($preview.Contains("Rename $active to $target")) 'Missing rename preview'
+        $preview = Invoke-Entry setup @('configure', 'hostname', '-Hostname', $active.ToLowerInvariant())
+        Assert-Setup ($preview -match 'No change needed') 'Hostname comparison should ignore case'
+    }
+
+    Write-Host 'Passed hostname entry point and preview checks'
+}
+
+function Test-HostnameApply {
+    # Exercise the apply path only with local substitutes for the registry
+    # and Windows cmdlet. Keep WhatIf enabled as an additional safeguard.
+    $WhatIfPreference = $true
+    $active = [Environment]::MachineName
+    $target = if ($active -eq 'Test-PC') { 'Other-PC' } else { 'Test-PC' }
+    $state = @{ Configured = $active; Calls = 0; Fail = $false }
+    function Get-ItemPropertyValue($LiteralPath, $Name) { $state.Configured }
+    function Rename-Computer {
+        [CmdletBinding()]
+        param([string]$NewName, [switch]$Force, [switch]$PassThru)
+        $state.Calls++
+        if ($state.Fail) { throw 'Simulated denial' }
+        $state.Configured = $NewName
+        if ($PassThru) { [pscustomobject]@{ HasSucceeded = $true } }
+    }
+    $configure = Join-Path $repo 'packages\hostname\Configure-Hostname.ps1'
+    $null = & $configure -Hostname $target -Preview
+    $null = & $configure -Hostname $active
+    Assert-Setup ($state.Calls -eq 0) 'Preview or unchanged hostname attempted a rename'
+    $result = & $configure -Hostname $target
+    Assert-Setup ($state.Configured -eq $target -and $result -match 'Restart Windows') 'Rename failed'
+    $result = & $configure -Hostname $target
+    Assert-Setup ($result -match 'Pending hostname' -and $state.Calls -eq 1) 'Repeated a pending rename'
+    try {
+        $null = & $configure -Hostname $active
+        throw 'Overwrote a pending rename'
+    } catch {
+        if ($_ -notmatch 'Restart Windows before') { throw }
+    }
+    $state.Configured = $active
+    $state.Fail = $true
+    try {
+        $null = & $configure -Hostname $target
+        throw 'Ignored Windows rename error'
+    } catch {
+        if ($_ -notmatch 'Simulated denial') { throw }
+    }
+    Write-Host 'Passed simulated hostname rename and pending restart checks'
+}
+
 function Assert-Layout($file) {
     $map = Join-Path $repo "keyboard\$file"
     $link = Join-Path $startup "$file.lnk"
@@ -90,12 +151,15 @@ if ($Command -eq 'status') { "[OK] $HomeDirectory\.codex\AGENTS.md" }
 else { 'dotfiles' | Add-Content $env:Calls }
 '@ | Set-Content -Encoding Ascii "$dotfiles\install.ps1"
 
+    Test-HostnameApply
     $env:PSExecutionPolicyPreference = 'Restricted'
     Assert-Setup ((Get-ExecutionPolicy) -eq 'Restricted') 'Expected a restricted parent'
     $list = Invoke-Entry setup list
-    Assert-Setup ($list -match 'keyboard' -and $list -match 'workstation') 'Missing package'
+    Assert-Setup ($list -match 'keyboard' -and $list -match 'workstation' -and $list -match 'hostname') 'Missing package'
+    Test-Hostname
     $preview = Invoke-Entry setup @('setup', 'workstation')
     Assert-Setup ($preview -match 'autohotkey' -and $preview -match 'Configure dotfiles') 'Incomplete preview'
+    Assert-Setup ($preview -notmatch 'Configure hostname') 'Workstation setup should leave the hostname alone'
     Assert-Setup ($preview -match 'Layout=win' -and $preview -notmatch 'Choose a keyboard') 'Incorrect preview default'
     $preview = Invoke-Entry setup @('setup', 'keyboard', 'alt')
     Assert-Setup ($preview -match 'Layout=alt') 'Missing Alt layout preview'
