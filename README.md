@@ -4,6 +4,9 @@ Run `.\setup_windows.cmd` in PowerShell or Command Prompt to install Scoop
 and its apps, global agent instructions, and the default keyboard shortcuts.
 Setup installs Git with Scoop if needed.
 
+Use the `.cmd` entry points for all setup tasks. They run any required
+PowerShell scripts for you.
+
 | Command | Purpose |
 | --- | --- |
 | `.\scoop_install.cmd` | Install Scoop, Git, and the configured apps. |
@@ -26,13 +29,6 @@ The batch scripts start Windows PowerShell with `-ExecutionPolicy RemoteSigned`
 when installing Scoop or running the dotfiles installer. The setting lasts
 only for that process. Starting a script from CMD alone does not change
 PowerShell's execution policy.
-
-To check the installed files directly from PowerShell without changing them,
-run the same installer in status mode:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$HOME\git\dotfiles\install.ps1" status
-```
 
 If scripts are still blocked, check `Get-ExecutionPolicy -List`.
 A policy set by your organization under
