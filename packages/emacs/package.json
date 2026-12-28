@@ -1,0 +1,8 @@
+{
+  "description": "GNU Emacs extensible text editor.",
+  "aliases": ["GNU Emacs"],
+  "keywords": ["editing", "Lisp", "org-mode"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["extras/emacs"],
+  "examples": ["setup.cmd install emacs -Apply"]
+}

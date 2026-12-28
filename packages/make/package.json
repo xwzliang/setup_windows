@@ -1,0 +1,8 @@
+{
+  "description": "GNU Make build automation for Makefiles.",
+  "aliases": ["GNU Make"],
+  "keywords": ["build tool", "compile"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["main/make"],
+  "examples": ["setup.cmd install make -Apply"]
+}

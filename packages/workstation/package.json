@@ -3,9 +3,11 @@
   "aliases": ["setup_windows.cmd", "scoop_install.cmd"],
   "sources": ["setup_tool/Install-Scoop.ps1"],
   "examples": ["setup.cmd install workstation", "setup.cmd setup workstation"],
-  "includes": ["dotfiles", "keyboard"],
+  "includes": [
+    "dotfiles", "keyboard", "sharpkeys", "cmder", "windows-terminal",
+    "cygwin", "7zip", "make", "win-vind", "emacs"
+  ],
   "buckets": {
     "wsl": "https://git.irs.sh/KNOXDEV/wsl"
-  },
-  "install": ["sharpkeys", "cmder", "windows-terminal", "cygwin", "7zip", "make", "win-vind", "emacs"]
+  }
 }

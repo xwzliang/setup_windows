@@ -1,14 +1,15 @@
 param([string[]]$Apps, [hashtable]$Buckets)
 $ErrorActionPreference = 'Stop'
 
-# Check the interpreter before bootstrapping anything for keyboard setup.
-$missing = @(foreach ($app in $Apps) {
+# Scoop installs bucket/app but stores it under apps/app/current.
+$missing = @(foreach ($spec in $Apps) {
+    $app = ($spec -split '/')[-1]
     if ($app -eq 'autohotkey') {
-        if (!(Find-AutoHotkey)) { $app }
+        if (!(Find-AutoHotkey)) { $spec }
     } elseif ($app -eq 'git') {
-        if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { $app }
+        if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { $spec }
     } elseif (!(Test-Path -LiteralPath "$env:SCOOP\apps\$app\current")) {
-        $app
+        $spec
     }
 })
 if (!$missing -and !$Buckets.Count) { return }
@@ -26,24 +27,24 @@ function Invoke-Scoop {
     if ($LASTEXITCODE) { throw "scoop $args failed (exit $LASTEXITCODE)." }
 }
 
-# Adding buckets requires Git, even if Git was not explicitly requested.
-if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) {
-    Invoke-Scoop install git
+# Main is built in. Adding another bucket requires Git.
+$addExtras = ($missing -like 'extras/*') -and !(Test-Path -LiteralPath "$env:SCOOP\buckets\extras")
+if (('main/git' -in $missing -or $addExtras -or $Buckets.Count) -and
+    !(Get-Command git.exe -ErrorAction SilentlyContinue)) {
+    Invoke-Scoop install main/git
     if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { throw 'Git missing after Scoop installation.' }
 }
-$remaining = @($missing -ne 'git')
-if ($remaining.Count -and !(Test-Path -LiteralPath "$env:SCOOP\buckets\extras")) {
-    Invoke-Scoop bucket add extras
-}
+if ($addExtras) { Invoke-Scoop bucket add extras }
 foreach ($bucket in $Buckets.Keys) {
     if (!(Test-Path -LiteralPath "$env:SCOOP\buckets\$bucket")) {
         Invoke-Scoop bucket add $bucket $Buckets[$bucket]
     }
 }
 
-foreach ($app in $remaining) {
-    Invoke-Scoop install $app
-    if ($app -eq 'autohotkey' -and !(Find-AutoHotkey)) {
+foreach ($spec in $missing) {
+    if ($spec -eq 'main/git') { continue }
+    Invoke-Scoop install $spec
+    if ($spec -eq 'extras/autohotkey' -and !(Find-AutoHotkey)) {
         throw 'Scoop finished but AutoHotkey.exe is still missing. Check the autohotkey installation and shims.'
     }
 }

@@ -1,0 +1,8 @@
+{
+  "description": "7-Zip file archiver for compressing and extracting files.",
+  "aliases": ["7-zip", "7z"],
+  "keywords": ["archive", "unzip", "compression"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["main/7zip"],
+  "examples": ["setup.cmd install 7zip -Apply"]
+}

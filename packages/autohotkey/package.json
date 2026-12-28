@@ -1,0 +1,8 @@
+{
+  "description": "AutoHotkey for Windows hotkeys, key remapping and desktop automation.",
+  "aliases": ["ahk"],
+  "keywords": ["keyboard", "shortcuts", "scripting"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["extras/autohotkey"],
+  "examples": ["setup.cmd install autohotkey -Apply"]
+}

@@ -2,7 +2,7 @@
   "description": "Install and verify global agent instructions.",
   "aliases": ["install_dotfiles.cmd", "AGENTS.md", "Codex", "xwzliang/dotfiles"],
   "examples": ["setup.cmd setup dotfiles", "setup.cmd configure dotfiles -HomeDirectory C:\\Users\\me"],
-  "install": ["git"],
+  "includes": ["git"],
   "configure": "Configure-Dotfiles.ps1",
   "parameters": ["HomeDirectory"]
 }

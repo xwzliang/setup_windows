@@ -1,0 +1,8 @@
+{
+  "description": "Git for Windows distributed version control.",
+  "aliases": ["git for windows"],
+  "keywords": ["source control", "repository", "clone"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["main/git"],
+  "examples": ["setup.cmd install git -Apply"]
+}

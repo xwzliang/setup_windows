@@ -21,6 +21,28 @@ Search returns exit code 1 when there are no matches.
 Commands through `setup.cmd` preview changes until you add `-Apply`.
 Search and previews run locally without installing anything.
 
+## Install one Scoop app
+
+Use `.\setup.cmd search scoop` to find the available packages. For example,
+to inspect and install Emacs alone, run
+
+```powershell
+.\setup.cmd search editor
+.\setup.cmd show emacs
+.\setup.cmd install emacs
+.\setup.cmd install emacs -Apply
+```
+
+| Scoop bucket | Package names |
+| --- | --- |
+| Main | `7zip`, `cmder`, `cygwin`, `git`, `make` |
+| Extras | `autohotkey`, `emacs`, `sharpkeys`, `win-vind`, `windows-terminal` |
+
+Setup bootstraps Scoop when needed. Adding the Extras bucket also
+requires Git. Installing `autohotkey` alone leaves your keyboard layout
+unchanged. Installing `git` alone leaves your dotfiles unchanged.
+Use `.\setup.cmd install workstation -Apply` for the complete app set.
+
 ## Choose a keyboard layout
 
 Run `.\keyboard_setup.cmd` in PowerShell or Command Prompt to choose a
@@ -75,6 +97,7 @@ The commands in the table apply changes immediately.
 | Command | Purpose |
 | --- | --- |
 | `.\scoop_install.cmd` | Install Scoop, Git, and the configured apps. |
+| `.\scoop_install.cmd emacs` | Install one app immediately. Replace `emacs` with any package name above. |
 | `.\scoop_install.cmd keyboard` | Install AutoHotkey and its dependencies without changing keyboard shortcuts. |
 | `.\install_dotfiles.cmd` | Install and verify global agent instructions. Requires Git. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
@@ -119,13 +142,15 @@ Windows Subsystem for Linux, run `.\setup.cmd run wsl -Apply` from an
 administrator terminal. Neither workflow runs during workstation setup.
 
 Each folder under [packages/](packages/) has a `package.json` manifest.
-Use `install` for Scoop app names and `configure` for a script in that
-folder. Use `run` for a dedicated root command and set `arguments` to true
+Give each Scoop app its own manifest with a bucket-qualified `install`
+entry such as `["extras/emacs"]`. Use `includes` to reuse packages and
+`configure` for a script in the package folder.
+Use `run` for a dedicated root command and set `arguments` to true
 if it expects arguments. Include searchable aliases, keywords, source
 paths and `setup.cmd` examples in the manifest.
 The [workstation profile](packages/workstation/package.json)
-combines the dotfiles and keyboard packages using `includes` and lists
-the remaining apps and additional buckets. Edit that profile to change
+includes the desktop apps, dotfiles (which includes Git) and keyboard
+(which includes AutoHotkey). Edit that profile to change
 the full install. Shared planning and Scoop logic live under
 [setup_tool/](setup_tool/). Layouts stay in [keyboard/](keyboard/) so
 existing shortcuts keep working.

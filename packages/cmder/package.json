@@ -1,0 +1,8 @@
+{
+  "description": "Cmder Mini portable console emulator for Windows.",
+  "aliases": ["cmder mini"],
+  "keywords": ["terminal", "command prompt", "shell"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["main/cmder"],
+  "examples": ["setup.cmd install cmder -Apply"]
+}

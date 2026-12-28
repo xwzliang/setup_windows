@@ -50,13 +50,15 @@ function Test-Catalog {
     foreach ($item in $items) {
         $matches = Invoke-Entry setup @('search', $item.name, '-Json') | ConvertFrom-Json
         Assert-Setup ($item.name -in $matches.name) "Cannot find $($item.name)"
-        Assert-Setup ($item.configure -or $item.install -or $item.run) "No action for $($item.name)"
+        Assert-Setup ($item.configure -or $item.install -or $item.run -or $item.includes) "No action for $($item.name)"
     }
     foreach ($case in @{
         'AuToHoTkEy' = 'keyboard'
         'computer name' = 'hostname'
         'install_dotfiles.cmd' = 'dotfiles'
-        'emacs' = 'workstation'
+        'emacs' = 'emacs'
+        '7-zip' = '7zip'
+        'Windows Terminal' = 'windows-terminal'
         'Windows Subsystem' = 'wsl'
         'game_startup_pin\GameStartupPin.ps1' = 'game'
     }.GetEnumerator()) {
@@ -78,6 +80,40 @@ function Test-Catalog {
     $check = Invoke-Entry setup @('run', 'game', 'check', $path, '-Apply')
     Assert-Setup ($check.Contains($path)) 'Game path was not forwarded intact'
     Write-Host 'Passed catalog coverage, search and explicit workflow checks'
+}
+
+function Test-ScoopPackages {
+    $main = '7zip', 'cmder', 'cygwin', 'make', 'git'
+    $extras = 'emacs', 'sharpkeys', 'windows-terminal', 'win-vind', 'autohotkey'
+    $catalog = Invoke-Entry setup @('search', 'scoop', '-Json') | ConvertFrom-Json
+    $originalScoop = $env:SCOOP
+    $originalCalls = $env:Calls
+    $env:SCOOP = Join-Path $root 'individual apps'
+    $env:Calls = Join-Path $root 'app calls.txt'
+    New-Item -ItemType Directory -Path "$env:SCOOP\shims" -Force | Out-Null
+    try {
+        $expected = @()
+        foreach ($app in ($main + $extras)) {
+            $bucket = if ($app -in $main) { 'main' } else { 'extras' }
+            $package = $catalog | Where-Object name -eq $app
+            Assert-Setup (($package.install -join ',') -eq "$bucket/$app") "Wrong install method for $app"
+            $preview = Invoke-Entry setup @('install', $app)
+            Assert-Setup ($preview.Contains("$bucket/$app") -and $preview -notmatch '(?m)^Configure ') "Bad preview for $app - $preview"
+            $null = Invoke-Entry setup @('install', $app, '-Apply')
+            if ($app -eq $extras[0]) { $expected += 'bucket add extras' }
+            $expected += "install $bucket/$app"
+            $actual = (Get-Content $env:Calls) -join ','
+            Assert-Setup ($actual -eq ($expected -join ',')) "Unexpected Scoop calls for $app - $actual"
+        }
+        $null = Invoke-Entry setup @('setup', 'autohotkey', '-Apply')
+        $null = Invoke-Entry scoop_install emacs
+        Assert-Setup (((Get-Content $env:Calls) -join ',') -eq ($expected -join ',')) 'Repeated a package install'
+        Assert-Setup (!(Test-Path $env:Launches)) 'Installing AutoHotkey started a layout'
+    } finally {
+        $env:SCOOP = $originalScoop
+        $env:Calls = $originalCalls
+    }
+    Write-Host 'Passed individual Scoop package and repeat install checks'
 }
 
 function Test-Hostname {
@@ -175,15 +211,20 @@ class Fixture {
     Add-Type -TypeDefinition $source -OutputAssembly "$bin\fixture.exe" -OutputType ConsoleApplication
     @'
 @echo off
+setlocal
 echo %*>>"%Calls%"
-if "%~1"=="bucket" mkdir "%SCOOP%\buckets\%~3"
-if "%~2"=="git" copy /y "%~dp0fixture.exe" "%SCOOP%\shims\git.exe" >nul
-if "%~2"=="autohotkey" (
+if "%~1"=="bucket" (
+    mkdir "%SCOOP%\buckets\%~3"
+    exit /b 0
+)
+for /f "tokens=2 delims=/" %%A in ("%~2") do set "app=%%A"
+if "%app%"=="git" copy /y "%~dp0fixture.exe" "%SCOOP%\shims\git.exe" >nul
+if "%app%"=="autohotkey" (
     if "%FakeInstall%"=="fail" exit /b 42
     if "%FakeInstall%"=="empty" exit /b 0
     copy /y "%~dp0fixture.exe" "%SCOOP%\shims\autohotkey.exe" >nul
 )
-if "%~1"=="install" mkdir "%SCOOP%\apps\%~2\current"
+if "%~1"=="install" mkdir "%SCOOP%\apps\%app%\current"
 exit /b 0
 '@ | Set-Content -Encoding Ascii "$bin\scoop.cmd"
     @'
@@ -213,6 +254,7 @@ else { 'dotfiles' | Add-Content $env:Calls }
     $null = Invoke-Entry setup @('configure', 'keyboard', '-Apply', '-StartupDirectory', $startup) -ExpectFailure
     Assert-Setup (!(Test-Path $env:Calls)) 'Unexpected install'
     Write-Host 'Passed previews, argument validation and configure-only checks'
+    Test-ScoopPackages
 
     foreach ($mode in 'fail', 'empty') {
         $env:FakeInstall = $mode
@@ -252,7 +294,7 @@ else { 'dotfiles' | Add-Content $env:Calls }
     Assert-Setup (Test-Path "$startup\keyboard_setup.ahk.lnk") 'Unrelated shortcut removed'
     $null = Invoke-Entry scoop_install keyboard
     $calls = (Get-Content $env:Calls) -join ','
-    $expected = 'install git,bucket add extras,install autohotkey,install autohotkey,install autohotkey'
+    $expected = 'install main/git,bucket add extras,install extras/autohotkey,install extras/autohotkey,install extras/autohotkey'
     Assert-Setup ($calls -eq $expected) "Unexpected Scoop calls: $calls"
     Write-Host 'Passed targeted install, shim reuse and layout switching'
 
@@ -261,7 +303,12 @@ else { 'dotfiles' | Add-Content $env:Calls }
     $null = Invoke-Entry install_dotfiles @('-HomeDirectory', $root, '-Layout', 'mac') -ExpectFailure
     $null = Invoke-Entry scoop_install
     $calls = Get-Content $env:Calls
-    Assert-Setup ($calls -contains 'install emacs' -and $calls -notcontains 'dotfiles') 'Incorrect install scope'
+    $desktop = 'extras/sharpkeys', 'main/cmder', 'extras/windows-terminal', 'main/cygwin',
+        'main/7zip', 'main/make', 'extras/win-vind', 'extras/emacs'
+    foreach ($app in $desktop) {
+        Assert-Setup (@($calls -eq "install $app").Count -eq 1) "Expected one workstation install of $app"
+    }
+    Assert-Setup ($calls -notcontains 'dotfiles') 'Install-only command configured dotfiles'
     $installCount = $calls.Count
     $null = Invoke-Entry install_dotfiles @('-HomeDirectory', $root)
     $menu = Invoke-Entry setup_windows @('-HomeDirectory', $root, '-StartupDirectory', $startup)

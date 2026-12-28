@@ -1,0 +1,8 @@
+{
+  "description": "Win-Vind Vim-style keyboard controls for the Windows desktop.",
+  "aliases": ["winvind", "win vind"],
+  "keywords": ["vim", "key bindings", "navigation"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["extras/win-vind"],
+  "examples": ["setup.cmd install win-vind -Apply"]
+}

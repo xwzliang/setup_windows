@@ -1,0 +1,8 @@
+{
+  "description": "SharpKeys for remapping keyboard keys through the Windows registry.",
+  "aliases": ["sharp keys"],
+  "keywords": ["key mapping", "scancode"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["extras/sharpkeys"],
+  "examples": ["setup.cmd install sharpkeys -Apply"]
+}

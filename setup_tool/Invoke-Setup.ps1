@@ -28,7 +28,7 @@ if ($Action -in 'list', 'search') {
 if ($Json) { throw 'Use -Json with list or search.' }
 if (!$Package) { throw 'Usage: setup.cmd list | search TERM | show|install|configure|setup|run NAME [-Apply]' }
 
-# Resolve the entire plan before making changes. Profiles include leaf packages.
+# Resolve the entire plan before making changes.
 $root = Read-Package $Package
 if ($Action -eq 'show') {
     Write-Output "$Package - $($root.description)"
@@ -72,10 +72,8 @@ if ($Hostname) { $parameters.Hostname = $Hostname }
 $apps = @()
 $buckets = @{}
 $steps = @()
-$names = @($root.includes | Where-Object { $_ }) + $Package
-foreach ($name in $names) {
-    $item = if ($name -eq $Package) { $root } else { Read-Package $name }
-    if ($name -ne $Package -and $item.includes) { throw "Nested package profile '$name'." }
+foreach ($item in (Expand-SetupPackage $root)) {
+    $name = $item.name
     if ($item.install) { $apps += $item.install }
     if ($item.buckets) {
         foreach ($bucket in $item.buckets.PSObject.Properties) { $buckets[$bucket.Name] = $bucket.Value }
@@ -105,7 +103,7 @@ foreach ($key in $parameters.Keys) {
 $apps = @($apps | Select-Object -Unique)
 if ($apps) {
     Write-Output "Install missing apps via Scoop: $($apps -join ', ')"
-    Write-Output 'Install Scoop, Git and the Extras bucket as needed.'
+    if ($apps -like 'extras/*') { Write-Output 'Add the Extras bucket with Git if needed.' }
 }
 foreach ($bucket in $buckets.Keys) { Write-Output "Add bucket: $bucket ($($buckets[$bucket]))" }
 foreach ($step in $steps) {

@@ -1,0 +1,8 @@
+{
+  "description": "Cygwin Unix command-line tools and GNU utilities for Windows.",
+  "aliases": ["cygwin64"],
+  "keywords": ["Linux", "POSIX", "bash"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["main/cygwin"],
+  "examples": ["setup.cmd install cygwin -Apply"]
+}

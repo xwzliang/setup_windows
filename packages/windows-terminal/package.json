@@ -1,0 +1,8 @@
+{
+  "description": "Windows Terminal for tabbed PowerShell, Command Prompt and WSL sessions.",
+  "aliases": ["windows terminal", "wt"],
+  "keywords": ["console", "shell"],
+  "sources": ["setup_tool/Install-Scoop.ps1"],
+  "install": ["extras/windows-terminal"],
+  "examples": ["setup.cmd install windows-terminal -Apply"]
+}
