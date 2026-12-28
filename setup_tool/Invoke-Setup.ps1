@@ -3,7 +3,7 @@ param(
     [Parameter(Position=0)][ValidateSet('list', 'show', 'install', 'configure', 'setup')]
     [string]$Action = 'list',
     [Parameter(Position=1)][string]$Package,
-    [Parameter(Position=2)][ValidateSet('default', 'mac', 'win')][string]$Layout = 'default',
+    [Parameter(Position=2)][ValidateSet('win', 'alt', 'mac', 'default')][string]$Layout = 'win',
     [ValidateNotNullOrEmpty()][string]$HomeDirectory = $HOME,
     [ValidateNotNullOrEmpty()][string]$StartupDirectory,
     [switch]$Apply
@@ -28,6 +28,7 @@ if (!$Package) { throw 'Usage: setup.cmd list | show|install|configure|setup NAM
 
 # Resolve the entire plan before making changes. Profiles include leaf packages.
 $root = Read-Package $Package
+if ($Layout -eq 'default') { $Layout = 'win' }
 $parameters = @{
     Layout = $Layout
     HomeDirectory = [IO.Path]::GetFullPath($HomeDirectory)
@@ -72,6 +73,9 @@ if ($apps) {
 }
 foreach ($bucket in $buckets.Keys) { Write-Output "Add bucket: $bucket ($($buckets[$bucket]))" }
 foreach ($step in $steps) {
+    if ($Apply -and $step.Name -eq 'keyboard' -and !$PSBoundParameters.ContainsKey('Layout')) {
+        $step.Options.Layout = & "$catalog\keyboard\Select-Layout.ps1"
+    }
     $details = $step.Options.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
     Write-Output "Configure $($step.Name): $details"
 }

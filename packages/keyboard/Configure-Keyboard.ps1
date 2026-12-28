@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('default', 'mac', 'win')][string]$Layout = 'default',
+    [ValidateSet('win', 'alt', 'mac')][string]$Layout = 'win',
     [string]$StartupDirectory = [Environment]::GetFolderPath('Startup')
 )
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ $exe = Find-AutoHotkey
 if (!$exe) { throw 'AutoHotkey.exe not found. Run keyboard_setup.cmd to install it.' }
 
 $layouts = @{
-    default = 'keyboard_setup.ahk'
+    alt = 'keyboard_setup.ahk'
     mac = 'keyboard_setup_mac_keyboard.ahk'
     win = 'keyboard_setup_win.ahk'
 }

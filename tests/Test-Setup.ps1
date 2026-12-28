@@ -30,9 +30,9 @@ function Assert-Setup($condition, $message) {
     if (!$condition) { throw $message }
 }
 
-function Invoke-Entry([string]$Name, [string[]]$Arguments, [switch]$ExpectFailure) {
+function Invoke-Entry([string]$Name, [string[]]$Arguments, [switch]$ExpectFailure, [string]$Answer = '') {
     $ErrorActionPreference = 'Continue'
-    $output = & "$repo\$Name.cmd" @Arguments 2>&1 | Out-String
+    $output = $Answer | & "$repo\$Name.cmd" @Arguments 2>&1 | Out-String
     if (($LASTEXITCODE -ne 0) -ne $ExpectFailure.IsPresent) {
         throw "$Name $Arguments exited $LASTEXITCODE. $output"
     }
@@ -96,6 +96,12 @@ else { 'dotfiles' | Add-Content $env:Calls }
     Assert-Setup ($list -match 'keyboard' -and $list -match 'workstation') 'Missing package'
     $preview = Invoke-Entry setup @('setup', 'workstation')
     Assert-Setup ($preview -match 'autohotkey' -and $preview -match 'Configure dotfiles') 'Incomplete preview'
+    Assert-Setup ($preview -match 'Layout=win' -and $preview -notmatch 'Choose a keyboard') 'Incorrect preview default'
+    $preview = Invoke-Entry setup @('setup', 'keyboard', 'alt')
+    Assert-Setup ($preview -match 'Layout=alt') 'Missing Alt layout preview'
+    $preview = Invoke-Entry setup @('show', 'keyboard', 'default')
+    Assert-Setup ($preview -match 'Layout=win') 'Default alias should match Enter'
+    $null = Invoke-Entry keyboard_setup @('-StartupDirectory', $startup) -Answer '4' -ExpectFailure
     $null = Invoke-Entry setup @('install', 'unknown', '-Apply') -ExpectFailure
     $null = Invoke-Entry keyboard_setup invalid -ExpectFailure
     $null = Invoke-Entry setup @('configure', 'keyboard', '-Apply', '-StartupDirectory', $startup) -ExpectFailure
@@ -113,16 +119,17 @@ else { 'dotfiles' | Add-Content $env:Calls }
 
     $env:FakeInstall = 'success'
     $env:FakeLaunch = 'success'
-    $null = Invoke-Entry keyboard_setup @('-StartupDirectory', $startup)
+    $menu = Invoke-Entry keyboard_setup @('-StartupDirectory', $startup) -Answer '2'
+    Assert-Setup ($menu -match 'Choose a keyboard' -and $menu -match 'Layout=alt') 'Alt selection failed'
     Assert-Layout 'keyboard_setup.ahk'
     $env:FakeLaunch = 'fail'
     $result = Invoke-Entry keyboard_setup @('mac', '-StartupDirectory', $startup) -ExpectFailure
     Assert-Setup ($result -match 'exit 17' -and !(Test-Path "$startup\*mac*.lnk")) 'Failed launch saved a shortcut'
     Assert-Layout 'keyboard_setup.ahk'
     $env:FakeLaunch = 'success'
-    $null = Invoke-Entry keyboard_setup @('mac', '-StartupDirectory', $startup)
+    $null = Invoke-Entry keyboard_setup @('-StartupDirectory', $startup) -Answer 'mac'
     Assert-Layout 'keyboard_setup_mac_keyboard.ahk'
-    Assert-Setup (!(Test-Path "$startup\keyboard_setup.ahk.lnk")) 'Default layout still enabled at login'
+    Assert-Setup (!(Test-Path "$startup\keyboard_setup.ahk.lnk")) 'Alt layout still enabled at login'
 
     $shell = New-Object -ComObject WScript.Shell
     $legacy = $shell.CreateShortcut("$startup\keyboard_setup_mac_keyboard.ahk.lnk")
@@ -132,7 +139,8 @@ else { 'dotfiles' | Add-Content $env:Calls }
     $other = $shell.CreateShortcut("$startup\keyboard_setup.ahk.lnk")
     $other.TargetPath = "$bin\fixture.exe"
     $other.Save()
-    $null = Invoke-Entry keyboard_setup @('win', '-StartupDirectory', $startup)
+    $direct = Invoke-Entry keyboard_setup @('win', '-StartupDirectory', $startup) -Answer '2'
+    Assert-Setup ($direct -notmatch 'Choose a keyboard') 'Explicit layout prompted'
     Assert-Layout 'keyboard_setup_win.ahk'
     Assert-Setup (!(Test-Path "$startup\*mac*.lnk")) 'Legacy layout still enabled at login'
     Assert-Setup (Test-Path "$startup\keyboard_setup.ahk.lnk") 'Unrelated shortcut removed'
@@ -150,7 +158,12 @@ else { 'dotfiles' | Add-Content $env:Calls }
     Assert-Setup ($calls -contains 'install emacs' -and $calls -notcontains 'dotfiles') 'Incorrect install scope'
     $installCount = $calls.Count
     $null = Invoke-Entry install_dotfiles @('-HomeDirectory', $root)
-    $null = Invoke-Entry setup_windows @('-HomeDirectory', $root, '-StartupDirectory', $startup)
+    $menu = Invoke-Entry setup_windows @('-HomeDirectory', $root, '-StartupDirectory', $startup)
+    Assert-Setup ($menu -match 'Choose a keyboard' -and $menu -match 'Layout=win') 'Workstation default failed'
+    Assert-Layout 'keyboard_setup_win.ahk'
+    $direct = Invoke-Entry keyboard_setup @('alt', '-StartupDirectory', $startup)
+    Assert-Setup ($direct -notmatch 'Choose a keyboard') 'Explicit Alt layout prompted'
+    Assert-Layout 'keyboard_setup.ahk'
     Assert-Setup (!(Test-Path "$startup\keyboard_setup_win.ahk.lnk")) 'Win layout still enabled at login'
     $calls = Get-Content $env:Calls
     Assert-Setup ($calls.Count -eq $installCount + 2) 'Reinstalled existing workstation apps'
@@ -161,9 +174,10 @@ else { 'dotfiles' | Add-Content $env:Calls }
     # Use an empty Scoop root and an interpreter already on PATH.
     $env:SCOOP = Join-Path $root 'unused scoop'
     Copy-Item -LiteralPath "$bin\fixture.exe" -Destination "$bin\AutoHotkey.exe"
-    $null = Invoke-Entry keyboard_setup @('-StartupDirectory', $startup)
+    $menu = Invoke-Entry keyboard_setup @('-StartupDirectory', $startup)
+    Assert-Setup ($menu -match 'Layout=win') 'Keyboard default failed'
     Assert-Setup ((Get-Content $env:Calls).Count -eq $calls.Count) 'Unexpected Scoop calls for PATH install'
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$startup\keyboard_setup.ahk.lnk")
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$startup\keyboard_setup_win.ahk.lnk")
     Assert-Setup ($shortcut.TargetPath -eq "$bin\AutoHotkey.exe") 'Expected interpreter from PATH'
     Assert-Setup ((Get-ExecutionPolicy) -eq 'Restricted') 'Parent policy changed'
     Write-Host 'Passed PATH and restricted policy checks'

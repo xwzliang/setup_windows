@@ -1,20 +1,32 @@
 # setup_windows
 
-For Mac-style shortcuts on a PC keyboard, run `.\keyboard_setup.cmd win`
-from PowerShell or Command Prompt. Both Windows keys act as Ctrl, so
-Win+C copies, Win+V pastes and Win+Z undoes. The Ctrl keys take over
-Windows shortcuts, so Ctrl+E opens File Explorer. Alt and Caps Lock are
-unchanged. This swaps modifiers system-wide. Shortcuts that use different
-letters on macOS and Windows still follow the Windows application's rules.
+Run `.\keyboard_setup.cmd` in PowerShell or Command Prompt to choose a
+keyboard layout. Press **Enter** for the Windows/Ctrl swap, or type a
+number or name. To skip the prompt, use the command in the last column.
 
-Run `.\keyboard_setup.cmd` to return to the default Ctrl/Alt swap.
+| Choice | What changes | Direct command |
+| --- | --- | --- |
+| 1. `win` (default) | Swap both Windows keys with Ctrl. | `.\keyboard_setup.cmd win` |
+| 2. `alt` | Swap Alt and Ctrl. | `.\keyboard_setup.cmd alt` |
+| 3. `mac` | Swap Command and Ctrl on an Apple keyboard and map Caps Lock to Escape. | `.\keyboard_setup.cmd mac` |
+
+With `win`, Win+C copies, Win+V pastes and Win+Z undoes. Ctrl+E opens
+File Explorer. Alt and Caps Lock are unchanged. This swap applies
+system-wide. Shortcuts that use different letters on macOS and Windows
+still follow the Windows application's rules.
+
 Switching layouts replaces the active mapping and its Startup shortcut
 for this checkout. The layouts use AutoHotkey v2. Setup looks on PATH,
 in Scoop and in standard installation folders. If AutoHotkey is missing,
 setup installs it and any required Scoop, Git and Extras dependencies.
 
-For the full workstation, run `.\setup_windows.cmd`. This installs desktop
-apps, global agent instructions and the default keyboard shortcuts.
+For the full workstation, run `.\setup_windows.cmd`. It offers the same
+choice before installing desktop apps, global agent instructions and
+keyboard shortcuts. Pass a layout name for unattended setup, for example
+`.\setup_windows.cmd alt`. With closed input, setup uses `win`.
+
+## Other commands
+
 The commands in the table apply changes immediately.
 
 | Command | Purpose |
@@ -22,9 +34,6 @@ The commands in the table apply changes immediately.
 | `.\scoop_install.cmd` | Install Scoop, Git, and the configured apps. |
 | `.\scoop_install.cmd keyboard` | Install AutoHotkey and its dependencies without changing keyboard shortcuts. |
 | `.\install_dotfiles.cmd` | Install and verify global agent instructions. Requires Git. |
-| `.\keyboard_setup.cmd` | Swap Ctrl and Alt. |
-| `.\keyboard_setup.cmd win` | Swap Windows and Ctrl on a PC keyboard. |
-| `.\keyboard_setup.cmd mac` | Swap Command and Ctrl on an Apple keyboard and map Caps Lock to Escape. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
 | `.\game.cmd gtav` | Start a game by alias (default action is `start`; also works for `gtave` or any alias you add). |
 | `.\game.cmd list` | List configured game aliases, resolved paths, and whether they are found. |
