@@ -41,7 +41,7 @@ and helper executables when picking the game `.exe`. Aliases also work in
 `pinned_games.txt` (including `!alias` exclusions).
 
 Supporting scripts and config files are grouped under `game_startup_pin/`,
-`gta_v/`, `keyboard/`, `docs/`, and `tests/`.
+`games/`, `keyboard/`, `docs/`, and `tests/`.
 
 ## Games that hang during startup
 

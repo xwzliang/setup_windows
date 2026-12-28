@@ -17,7 +17,7 @@ was ruled out, and the fix that is now installed by the scripts in this repo.
   soon as the watcher sees it, then restore its original CPU allocation
   once loading settles. See the [current watcher behavior](#fix) below.
 - The window opened on a **secondary virtual display** (at x=1920) instead of
-  the primary monitor, so a small watcher (`Center-GTAV.ps1`) re-centres it.
+  the primary monitor, so a small watcher (`Center-Game.ps1`) re-centres it.
 - Reducing the VM from 64 to 8 cores (one CCD) **did not remove the need for
   the pin** — an unpinned launch on 8 cores still hangs.
 
@@ -175,7 +175,7 @@ Log: `%LOCALAPPDATA%\GameStartupPin\startup-pin.log`.
 
 ### 2. Window centring — GTA V specific
 
-`Center-GTAV.ps1` runs at logon with `-Forever`. It looks for visible
+`Center-Game.ps1` runs at logon with `-Forever`. It looks for visible
 top-level windows of class `sgaWindow` (or process `GTA5_Enhanced`) and moves
 them to the centre of the **primary** monitor with `SetWindowPos`
 (`SWP_NOZORDER | SWP_NOACTIVATE`, DPI aware). Log:
@@ -184,7 +184,7 @@ them to the centre of the **primary** monitor with `SetWindowPos`
 ### 3. Centred launcher with state snapshots
 
 The desktop shortcut **GTA V (Centered).vbs** (written by `game.cmd install gtave`)
-runs `Launch-GTAV.ps1`, which:
+runs `Launch-Game.ps1`, which:
 
 - exits if the game already has a window; kills stuck leftovers otherwise,
 - snapshots `settings.xml`, `Profiles` (saves) and the RUNE emu profile into
@@ -217,9 +217,9 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 | `game_startup_pin/GameAliases.ps1` | Shared alias loader and executable auto-discovery. |
 | `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches (including aliases), and exclusions. |
 | `game_startup_pin/program_aliases.json` | Shared program aliases (`gtav`, `gtave`, or folder name / full path strings). |
-| `gta_v/Setup-GTAV.ps1` | Implements `game.cmd` actions (`start`, `list`, `check`, `install`, `status`, `remove`). |
-| `gta_v/Center-GTAV.ps1` | Centres the GTA V window on the primary monitor. |
-| `gta_v/Launch-GTAV.ps1` | Snapshot → launch → pin → release → popup on failure. |
+| `games/Setup-Game.ps1` | Implements `game.cmd` actions (`start`, `list`, `check`, `install`, `status`, `remove`). |
+| `games/Center-Game.ps1` | Centres a game window on the primary monitor. |
+| `games/Launch-Game.ps1` | Snapshot → launch → pin → centre → release → popup on failure. |
 
 ## Usage
 

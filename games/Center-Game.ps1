@@ -1,19 +1,18 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Keeps the GTA V Enhanced window centred on the primary monitor.
+Keeps a game window centred on the primary monitor.
 
 .DESCRIPTION
-On this VM the game opens its window centred on a secondary virtual display
-(Microsoft Basic Display Adapter at x=1920) instead of the RTX 4090 monitor at
-(0,0), which puts the window at (1472,-156). This script polls for the game
-window (class sgaWindow / process GTA5_Enhanced) and moves it to the centre
-of the primary monitor with SetWindowPos.
+On VMs or multi-display setups where a game opens on a secondary virtual
+display (for example, Microsoft Basic Display Adapter at x=1920), this script
+polls for the game window and moves it to the centre of the primary monitor
+with SetWindowPos.
 
   -Forever      keep watching across game sessions (used by the logon autostart)
   -Once         centre once and exit (for testing)
-  -DurationSec  centre repeatedly for N seconds and exit (used by Launch-GTAV.ps1)
-  -Launch       start PlayGTAV.exe first, then watch
+  -DurationSec  centre repeatedly for N seconds and exit (used by Launch-Game.ps1)
+  -Launch       start the game launcher first, then watch
 
 Installed by game.cmd. Log: %LOCALAPPDATA%\GTAV_Tools\center.log
 #>
@@ -49,7 +48,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class GtaWin
+public static class GameWin
 {
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -80,7 +79,7 @@ public static class GtaWin
 '@
 
 Add-Type -TypeDefinition $cs -ErrorAction Stop
-[void][GtaWin]::MakeDpiAware()
+[void][GameWin]::MakeDpiAware()
 
 function Log([string]$msg) {
     try {
@@ -92,26 +91,26 @@ function Log([string]$msg) {
 }
 
 function Get-PrimaryMonitorRect {
-    $pt = New-Object 'GtaWin+POINT'
+    $pt = New-Object 'GameWin+POINT'
     $pt.X = 0; $pt.Y = 0
-    $hmon = [GtaWin]::MonitorFromPoint($pt, 1)   # MONITOR_DEFAULTTOPRIMARY
-    $mi = New-Object 'GtaWin+MONITORINFO'
-    $mi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type]'GtaWin+MONITORINFO')
-    [void][GtaWin]::GetMonitorInfoW($hmon, [ref]$mi)
+    $hmon = [GameWin]::MonitorFromPoint($pt, 1)   # MONITOR_DEFAULTTOPRIMARY
+    $mi = New-Object 'GameWin+MONITORINFO'
+    $mi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type]'GameWin+MONITORINFO')
+    [void][GameWin]::GetMonitorInfoW($hmon, [ref]$mi)
     return $mi.rcMonitor
 }
 
 function Get-GameWindows {
     $result = New-Object System.Collections.ArrayList
-    $cb = [GtaWin+EnumWindowsProc]{
+    $cb = [GameWin+EnumWindowsProc]{
         param($h, $l)
         try {
-            if ([GtaWin]::IsWindowVisible($h)) {
+            if ([GameWin]::IsWindowVisible($h)) {
                 $sb = New-Object System.Text.StringBuilder 256
-                [void][GtaWin]::GetClassNameW($h, $sb, 256)
+                [void][GameWin]::GetClassNameW($h, $sb, 256)
                 $cls = $sb.ToString()
                 $p = 0
-                [void][GtaWin]::GetWindowThreadProcessId($h, [ref]$p)
+                [void][GameWin]::GetWindowThreadProcessId($h, [ref]$p)
                 $name = ''
                 try { $name = (Get-Process -Id $p -ErrorAction Stop).ProcessName } catch { }
                 if (($TargetClass -and $cls -eq $TargetClass) -or ($TargetProcess -and $name -eq $TargetProcess)) {
@@ -121,7 +120,7 @@ function Get-GameWindows {
         } catch { }
         return $true
     }
-    [void][GtaWin]::EnumWindows($cb, [IntPtr]::Zero)
+    [void][GameWin]::EnumWindows($cb, [IntPtr]::Zero)
     return $result
 }
 
@@ -131,8 +130,8 @@ function Center-GameWindows {
     $monH = $mon.Bottom - $mon.Top
     $moved = 0
     foreach ($h in (Get-GameWindows)) {
-        $r = New-Object 'GtaWin+RECT'
-        if (-not [GtaWin]::GetWindowRect($h, [ref]$r)) { continue }
+        $r = New-Object 'GameWin+RECT'
+        if (-not [GameWin]::GetWindowRect($h, [ref]$r)) { continue }
         $w = $r.Right - $r.Left
         $hh = $r.Bottom - $r.Top
         if ($w -le 0 -or $hh -le 0) { continue }
@@ -140,7 +139,7 @@ function Center-GameWindows {
         $y = $mon.Top + [int][Math]::Floor(($monH - $hh) / 2)
         if ($r.Left -ne $x -or $r.Top -ne $y) {
             $flags = 0x0004 -bor 0x0010   # SWP_NOZORDER | SWP_NOACTIVATE
-            $ok = [GtaWin]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, $flags)
+            $ok = [GameWin]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, $flags)
             Log ("moved hwnd={0} from ({1},{2}) size {3}x{4} -> ({5},{6}) ok={7}" -f $h, $r.Left, $r.Top, $w, $hh, $x, $y, $ok)
             $moved++
         }

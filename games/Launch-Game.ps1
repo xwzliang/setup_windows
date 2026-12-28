@@ -50,7 +50,7 @@ $LogFile         = Join-Path $env:LOCALAPPDATA (Join-Path $Profile.logSubdir 'la
 $BackupRoot      = Join-Path $env:USERPROFILE $Profile.backupSubdir
 $DocsDir         = if ($Profile.docsSubdir) { Join-Path $env:USERPROFILE (Join-Path 'Documents' $Profile.docsSubdir) } else { '' }
 $EmuDir          = $Profile.emuDir
-$CenterScript    = Join-Path $PSScriptRoot 'Center-GTAV.ps1'
+$CenterScript    = Join-Path $PSScriptRoot 'Center-Game.ps1'
 
 function Center-GameWindow([int]$durationSec = 0) {
     if (-not (Test-Path -LiteralPath $CenterScript)) { return }

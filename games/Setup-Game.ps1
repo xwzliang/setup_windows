@@ -10,7 +10,7 @@ Aliases can be a simple folder name under C:\Games, a full path to a folder or
 .exe, or an object with custom overrides (like gtav and gtave).
 
 Actions:
-  start / launch  snapshots state (when configured) and launches via Launch-GTAV.ps1
+  start / launch  snapshots state (when configured) and launches via Launch-Game.ps1
   list            lists configured aliases, resolved paths, and whether found
   check           previews the startup-pin matching rule (forwards to game_startup_pin.cmd)
   install         adds the game rule to pinned_games.txt, installs the startup-pin
@@ -36,8 +36,8 @@ $ErrorActionPreference = 'Stop'
 $Here         = $PSScriptRoot
 $RepoRoot     = Split-Path $Here -Parent
 . (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
-$CenterScript = Join-Path $Here 'Center-GTAV.ps1'
-$LaunchScript = Join-Path $Here 'Launch-GTAV.ps1'
+$CenterScript = Join-Path $Here 'Center-Game.ps1'
+$LaunchScript = Join-Path $Here 'Launch-Game.ps1'
 $PinScript    = Join-Path $RepoRoot 'game_startup_pin.cmd'
 $ConfigFile   = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
 $AliasFile    = Get-ProgramAliasFile
@@ -170,7 +170,7 @@ function Write-VbsLauncher {
 function Get-CenterWatchers {
     $escapedKey = [regex]::Escape($GameKey)
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
-        if ($_.ProcessId -eq $PID -or -not $_.CommandLine -or $_.CommandLine -notmatch 'Center-GTAV\.ps1') { return $false }
+        if ($_.ProcessId -eq $PID -or -not $_.CommandLine -or $_.CommandLine -notmatch 'Center-(?:Game|GTAV)\.ps1') { return $false }
         if ($_.CommandLine -match "(?i)-Game\s+`"?$escapedKey`"?(?:\s|$)") { return $true }
         # Legacy gtave autostart watchers did not pass -Game.
         if ($GameKey -eq 'gtave' -and $_.CommandLine -notmatch '(?i)-Game\s+') { return $true }
