@@ -1,0 +1,8 @@
+{
+  "description": "Install desktop apps, agent instructions and keyboard shortcuts.",
+  "includes": ["dotfiles", "keyboard"],
+  "buckets": {
+    "wsl": "https://git.irs.sh/KNOXDEV/wsl"
+  },
+  "install": ["sharpkeys", "cmder", "windows-terminal", "cygwin", "7zip", "make", "win-vind", "emacs"]
+}

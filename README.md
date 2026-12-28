@@ -1,15 +1,20 @@
 # setup_windows
 
-Run `.\setup_windows.cmd` in PowerShell or Command Prompt to install Scoop
-and its apps, global agent instructions, and the default keyboard shortcuts.
-Setup installs Git with Scoop if needed.
+Run `.\keyboard_setup.cmd` in PowerShell or Command Prompt for keyboard
+shortcuts alone. Use `.\keyboard_setup.cmd mac` for the Mac layout.
+Both commands reuse AutoHotkey from PATH, Scoop or a standard installation.
+If it is missing, setup installs AutoHotkey and any required Scoop, Git and
+Extras dependencies. It launches the selected layout and saves a Startup
+shortcut pointing directly to the interpreter and layout file.
 
-Use the `.cmd` entry points for all setup tasks. They run any required
-PowerShell scripts for you.
+For the full workstation, run `.\setup_windows.cmd`. This installs desktop
+apps, global agent instructions and the default keyboard shortcuts.
+The commands in the table apply changes immediately.
 
 | Command | Purpose |
 | --- | --- |
 | `.\scoop_install.cmd` | Install Scoop, Git, and the configured apps. |
+| `.\scoop_install.cmd keyboard` | Install AutoHotkey and its dependencies without changing keyboard shortcuts. |
 | `.\install_dotfiles.cmd` | Install and verify global agent instructions. Requires Git. |
 | `.\keyboard_setup.cmd` | Start the default AutoHotkey layout and add a startup shortcut. |
 | `.\keyboard_setup.cmd mac` | Set up the Mac keyboard layout instead. |
@@ -23,6 +28,41 @@ PowerShell scripts for you.
 | `.\game.cmd pin` | Install/start the global startup-pin watcher now and at login (run again after updating its code). |
 | `.\game.cmd pin status` | Show the watch list and whether the global watcher is running. |
 | `.\game.cmd pin remove` | Stop the global watcher and delete its logon autostart. |
+
+## Preview and run packages
+
+`.\setup.cmd` follows the [setup_lnx_unx](https://github.com/xwzliang/setup_lnx_unx)
+package model. List the packages, inspect a plan, or run installation and
+configuration separately. Actions preview by default without contacting
+Scoop, downloading files or changing settings.
+
+```powershell
+.\setup.cmd list
+.\setup.cmd show workstation
+.\setup.cmd setup keyboard mac
+.\setup.cmd install keyboard -Apply
+.\setup.cmd configure keyboard mac -Apply
+.\setup.cmd setup workstation -Apply
+```
+
+`install` ensures the required apps are available. `configure` assumes
+they are already installed. `setup` runs both phases in order and stops
+on failure. Use `-HomeDirectory PATH` to override the dotfiles home or
+`-StartupDirectory PATH` to save keyboard shortcuts in an existing folder.
+
+Each folder under [packages/](packages/) has a `package.json` manifest.
+Use `install` for Scoop app names and `configure` for a script in that
+folder. The [workstation profile](packages/workstation/package.json)
+combines the dotfiles and keyboard packages using `includes` and lists
+the remaining apps and additional buckets. Edit that profile to change
+the full install. Shared planning and Scoop logic live under
+[setup_tool/](setup_tool/). Layouts stay in [keyboard/](keyboard/) so
+existing shortcuts keep working.
+
+Run `.\tests\test_setup.cmd` for offline tests with temporary apps,
+shortcuts and a test dotfiles checkout.
+
+## Game aliases
 
 To add a game, edit [game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json).
 An entry can be just a folder name under `C:\Games`, a full path to a folder or
@@ -38,9 +78,6 @@ An entry can be just a folder name under `C:\Games`, a full path to a folder or
 For folder entries, the launcher automatically skips installers, crash handlers,
 and helper executables when picking the game `.exe`. Aliases also work in
 `pinned_games.txt` (including `!alias` exclusions).
-
-Supporting scripts and config files are grouped under `game_startup_pin/`,
-`games/`, `keyboard/`, `docs/`, and `tests/`.
 
 ## Games that hang during startup
 

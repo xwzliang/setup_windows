@@ -1,0 +1,6 @@
+{
+  "description": "Install and verify global agent instructions.",
+  "install": ["git"],
+  "configure": "Configure-Dotfiles.ps1",
+  "parameters": ["HomeDirectory"]
+}

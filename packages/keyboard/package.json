@@ -1,0 +1,6 @@
+{
+  "description": "Start a keyboard layout and add it to Startup.",
+  "install": ["autohotkey"],
+  "configure": "Configure-Keyboard.ps1",
+  "parameters": ["Layout", "StartupDirectory"]
+}
