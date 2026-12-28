@@ -17,7 +17,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-$AliasFile = Join-Path $PSScriptRoot 'program_aliases.json'
+. (Join-Path $PSScriptRoot 'GameAliases.ps1')
+$AliasFile = Get-ProgramAliasFile
 $LogFile = Join-Path $env:LOCALAPPDATA 'GameStartupPin\startup-pin.log'
 $AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
 $Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
@@ -35,18 +36,18 @@ function Write-Log([string]$msg) {
 }
 
 function Read-Aliases {
-    if (!(Test-Path -LiteralPath $AliasFile)) { return @{} }
-    $raw = Get-Content -LiteralPath $AliasFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    $map = @{}
-    foreach ($prop in $raw.PSObject.Properties) {
-        $map[$prop.Name.ToLowerInvariant()] = $prop.Value
-    }
-    return $map
+    return (Read-ProgramAliases -AliasFile $AliasFile)
 }
 
 function Expand-AliasPattern([string]$pattern, $aliases) {
     $key = $pattern.Trim().ToLowerInvariant()
-    if ($aliases.ContainsKey($key)) { return $aliases[$key].exe }
+    if ($aliases.ContainsKey($key)) {
+        $entry = $aliases[$key]
+        if ($entry.exe) {
+            if ($entry.exe -match '[\\/]') { return (Join-Path $entry.gameDir $entry.exe) }
+            return $entry.exe
+        }
+    }
     return $pattern
 }
 
@@ -321,6 +322,10 @@ switch ($Action) {
         $note = ''
         if ($aliases.ContainsKey($key)) {
             $entry = $aliases[$key]
+            if (-not $entry.exe) {
+                Write-Host "skip: executable not found -- $($entry.gameDir) (alias: $key)"
+                break
+            }
             $target = Join-Path $entry.gameDir $entry.exe
             $note = " (alias: $key)"
         }

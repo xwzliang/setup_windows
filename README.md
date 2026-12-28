@@ -14,20 +14,32 @@ PowerShell scripts for you.
 | `.\keyboard_setup.cmd` | Start the default AutoHotkey layout and add a startup shortcut. |
 | `.\keyboard_setup.cmd mac` | Set up the Mac keyboard layout instead. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
+| `.\game.cmd gtav` | Start a game by alias (default action is `start`; also works for `gtave` or any alias you add). |
+| `.\game.cmd list` | List configured game aliases, resolved paths, and whether they are found. |
+| `.\game.cmd install gtav` | Set up the startup-pin watcher, centring autostart, and desktop launcher for an alias. |
+| `.\game.cmd status gtav` | Check installed setup and watcher status for an alias. |
+| `.\game.cmd remove gtav` | Remove the desktop launcher and centring autostart for an alias. |
+| `.\game.cmd check gtav` | Preview the startup-pin matching rule for an alias or executable path. |
 | `.\game_startup_pin.cmd` | Start the game watcher now and at login. Run again after updating its code. |
 | `.\game_startup_pin.cmd check gtav` | Preview the matching rule using an alias (`gtav`, `gtave`) or a full executable path. |
 | `.\game_startup_pin.cmd status` | Show the watch list and whether the watcher is running. |
 | `.\game_startup_pin.cmd remove` | Stop the watcher and delete its logon autostart. |
-| `.\gta_v_setup.cmd` | Set up GTA V Enhanced (`gtave`, default): centred launcher, centring watcher and startup-pin rule. |
-| `.\gta_v_setup.cmd install gtav` | Set up GTA V (`gtav`) instead (or run `.\gta_v_setup.cmd gtav`). |
-| `.\gta_v_setup.cmd status gtav` | Check status for `gtav` or `gtave`. |
-| `.\gta_v_setup.cmd start gtav` | Snapshot state and start `gtav` (or `gtave`, default; `launch` also works). |
-| `.\gta_v_setup.cmd remove gtave` | Remove the desktop launcher and centring autostart for `gtave` (or `gtav`). |
+| `.\gta_v_setup.cmd` | Legacy wrapper defaulting to `install gtave` (also accepts `gtav`, `status`, `start`, `remove`). |
 
-Program aliases (`gtav`, `gtave`) are defined in
-[game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json)
-and can be used in `game_startup_pin.cmd check`, `pinned_games.txt`
-(including `!gtav` / `!gtave`), and `gta_v_setup.cmd`.
+To add a game, edit [game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json).
+An entry can be just a folder name under `C:\Games`, a full path to a folder or
+`.exe`, or an object for custom overrides (as used by `gtav` and `gtave`):
+
+```json
+{
+  "hades": "Hades",
+  "elden": "D:\\SteamLibrary\\steamapps\\common\\ELDEN RING\\Game\\eldenring.exe"
+}
+```
+
+For folder entries, the launcher automatically skips installers, crash handlers,
+and helper executables when picking the game `.exe`. Aliases also work in
+`pinned_games.txt` (including `!alias` exclusions).
 
 Supporting scripts and config files are grouped under `game_startup_pin/`,
 `gta_v/`, `keyboard/`, `docs/`, and `tests/`.

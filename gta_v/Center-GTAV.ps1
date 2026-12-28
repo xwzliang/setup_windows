@@ -29,13 +29,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-$AliasFile = Join-Path $RepoRoot 'game_startup_pin\program_aliases.json'
-if (-not (Test-Path -LiteralPath $AliasFile)) { throw "Missing alias file: $AliasFile" }
-$rawAliases = Get-Content -LiteralPath $AliasFile -Raw -Encoding UTF8 | ConvertFrom-Json
-$Aliases = @{}
-foreach ($prop in $rawAliases.PSObject.Properties) {
-    $Aliases[$prop.Name.ToLowerInvariant()] = $prop.Value
-}
+. (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
+$AliasFile = Get-ProgramAliasFile
+$Aliases = Read-ProgramAliases -AliasFile $AliasFile
 $GameKey = $Game.Trim().ToLowerInvariant()
 if (-not $Aliases.ContainsKey($GameKey)) {
     throw "Unknown alias '$Game'. Valid aliases: $(($Aliases.Keys | Sort-Object) -join ', ')."
@@ -43,7 +39,7 @@ if (-not $Aliases.ContainsKey($GameKey)) {
 $Profile = $Aliases[$GameKey]
 if (-not $PSBoundParameters.ContainsKey('TargetClass')) { $TargetClass = $Profile.windowClass }
 if (-not $TargetProcess) { $TargetProcess = $Profile.processName }
-if (-not $GameExe) { $GameExe = Join-Path $Profile.gameDir $Profile.launcher }
+if (-not $GameExe -and $Profile.launcher -and $Profile.gameDir) { $GameExe = Join-Path $Profile.gameDir $Profile.launcher }
 if (-not $LogFile) { $LogFile = Join-Path $env:LOCALAPPDATA (Join-Path $Profile.logSubdir 'center.log') }
 
 $cs = @'

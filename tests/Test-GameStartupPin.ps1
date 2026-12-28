@@ -97,6 +97,17 @@ public class Sleeper {
     Copy-Item -LiteralPath $game -Destination $helper
     $env:LOCALAPPDATA = $root
     Test-Release
+    . (Join-Path (Split-Path $cmd -Parent) 'game_startup_pin\GameAliases.ps1')
+    $shorthandFile = Join-Path $root 'aliases.json'
+    @{
+        folder = 'Test Game'
+        exepath = $game
+        obj = @{ gameDir = $library }
+    } | ConvertTo-Json | Set-Content -LiteralPath $shorthandFile -Encoding UTF8
+    $parsedAliases = Read-ProgramAliases -AliasFile $shorthandFile
+    if ($parsedAliases['folder'].gameDir -ne 'C:\Games\Test Game') { throw "Bad folder alias: $($parsedAliases['folder'].gameDir)" }
+    if ($parsedAliases['exepath'].exe -ne 'SampleGame.exe' -or $parsedAliases['exepath'].gameDir -ne $library) { throw 'Bad exe path alias' }
+    if ($parsedAliases['obj'].exe -ne 'SampleGame.exe') { throw "Expected SampleGame.exe (skipping SampleLauncher.exe), got $($parsedAliases['obj'].exe)" }
     $env:PSExecutionPolicyPreference = 'Restricted'
     Set-Content -LiteralPath $config -Value '@auto','Known.exe','D:\Custom\*\Game*.exe','!Ignore*.exe'
     $cases = @{

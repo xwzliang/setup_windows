@@ -22,6 +22,7 @@ param(
     [int]$PinReleaseDelaySec = 3,
     [int]$ReleaseWorkingSetMB = 1800,
     [int]$PostWindowMinPinSec = 10,
+    [int]$PlateauSec = 12,
     [int]$PostWindowMaxPinSec = 90,
     [switch]$NoPopup,
     [switch]$SkipLaunch,
@@ -30,27 +31,24 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-$AliasFile = Join-Path $RepoRoot 'game_startup_pin\program_aliases.json'
-if (-not (Test-Path -LiteralPath $AliasFile)) { throw "Missing alias file: $AliasFile" }
-$rawAliases = Get-Content -LiteralPath $AliasFile -Raw -Encoding UTF8 | ConvertFrom-Json
-$Aliases = @{}
-foreach ($prop in $rawAliases.PSObject.Properties) {
-    $Aliases[$prop.Name.ToLowerInvariant()] = $prop.Value
-}
+. (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
+$AliasFile = Get-ProgramAliasFile
+$Aliases = Read-ProgramAliases -AliasFile $AliasFile
 $GameKey = $Game.Trim().ToLowerInvariant()
 if (-not $Aliases.ContainsKey($GameKey)) {
     throw "Unknown alias '$Game'. Valid aliases: $(($Aliases.Keys | Sort-Object) -join ', ')."
 }
 $Profile         = $Aliases[$GameKey]
 $DisplayName     = $Profile.displayName
-$ProcessName     = $Profile.processName
-$LauncherProcess = $Profile.launcherProcess
-$LauncherFile    = $Profile.launcher
 if (-not $GameDir) { $GameDir = $Profile.gameDir }
-$GameExe         = Join-Path $GameDir $LauncherFile
+$detectedExe     = if ($Profile.exe -and (Test-Path -LiteralPath (Join-Path $GameDir $Profile.exe))) { $Profile.exe } else { Find-GameExecutable -gameDir $GameDir }
+$LauncherFile    = if ($Profile.launcher -and (Test-Path -LiteralPath (Join-Path $GameDir $Profile.launcher))) { $Profile.launcher } elseif ($detectedExe) { $detectedExe } else { $Profile.launcher }
+$ProcessName     = if ($Profile.processName) { $Profile.processName } elseif ($detectedExe) { [IO.Path]::GetFileNameWithoutExtension($detectedExe) } else { '' }
+$LauncherProcess = if ($LauncherFile) { [IO.Path]::GetFileNameWithoutExtension($LauncherFile) } else { $Profile.launcherProcess }
+$GameExe         = if ($LauncherFile -and $GameDir) { Join-Path $GameDir $LauncherFile } else { $GameDir }
 $LogFile         = Join-Path $env:LOCALAPPDATA (Join-Path $Profile.logSubdir 'launch.log')
 $BackupRoot      = Join-Path $env:USERPROFILE $Profile.backupSubdir
-$DocsDir         = Join-Path $env:USERPROFILE (Join-Path 'Documents' $Profile.docsSubdir)
+$DocsDir         = if ($Profile.docsSubdir) { Join-Path $env:USERPROFILE (Join-Path 'Documents' $Profile.docsSubdir) } else { '' }
 $EmuDir          = $Profile.emuDir
 
 function Log([string]$msg) {
@@ -98,6 +96,7 @@ function Wait-GameWindow([int]$seconds) {
 }
 
 function Backup-State {
+    if (-not $DocsDir -and -not $EmuDir) { return }
     try {
         if (-not (Test-Path $BackupRoot)) { New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null }
         $dst = Join-Path $BackupRoot (Get-Date -Format 'yyyyMMdd_HHmmss')
@@ -174,25 +173,36 @@ if ($p) {
     # Keep the pin through D3D12 init and loading: releasing right after the
     # window appears can hit the same deadlock during D3D12 setup. Release once
     # the working set shows the game is loaded (or after the maximum wait).
-    Log "window appeared (pid=$($p.Id)) -> holding pin until loaded (WS >= $ReleaseWorkingSetMB MB, max $PostWindowMaxPinSec s)"
+    Log "window appeared (pid=$($p.Id)) -> holding pin until loaded (WS >= $ReleaseWorkingSetMB MB or ${PlateauSec}s plateau, max $PostWindowMaxPinSec s)"
     $windowSeen = Get-Date
+    $lastGrowAt = $windowSeen
+    $peakWS = 0L
     $releaseAt = $null
+    $releaseReason = ''
     while ($true) {
         Start-Sleep -Milliseconds 500
         try { $p.Refresh(); if ($p.HasExited) { break } } catch { break }
+        $now = Get-Date
         $ws = [int64]$p.WorkingSet64
-        $since = ((Get-Date) - $windowSeen).TotalSeconds
-        if (-not $releaseAt) {
-            if ($since -ge $PostWindowMinPinSec -and $ReleaseWorkingSetMB -gt 0 -and $ws -ge ([int64]$ReleaseWorkingSetMB * 1MB)) { $releaseAt = Get-Date }
-            elseif ($since -ge $PostWindowMaxPinSec) { $releaseAt = Get-Date }
+        if ($ws -gt $peakWS * 1.05) {
+            $peakWS = $ws
+            $lastGrowAt = $now
         }
-        if ($releaseAt -and ((Get-Date) - $releaseAt).TotalSeconds -ge $PinReleaseDelaySec) { break }
+        $since = ($now - $windowSeen).TotalSeconds
+        if (-not $releaseAt) {
+            if ($since -ge $PostWindowMaxPinSec) { $releaseAt = $now; $releaseReason = 'post-window timeout' }
+            elseif ($since -ge $PostWindowMinPinSec) {
+                if ($ReleaseWorkingSetMB -gt 0 -and $ws -ge ([int64]$ReleaseWorkingSetMB * 1MB)) { $releaseAt = $now; $releaseReason = 'loaded' }
+                elseif (($now - $lastGrowAt).TotalSeconds -ge $PlateauSec) { $releaseAt = $now; $releaseReason = 'memory plateau' }
+            }
+        }
+        if ($releaseAt -and ($now - $releaseAt).TotalSeconds -ge $PinReleaseDelaySec) { break }
     }
     try {
         $p.Refresh()
         if (!$p.HasExited -and $p.ProcessorAffinity -eq $single) {
             $p.ProcessorAffinity = $original
-            Log "restored mask $original on pid=$($p.Id)"
+            Log "restored mask $original on pid=$($p.Id) ($releaseReason)"
         }
     } catch { Log ('affinity release failed: ' + $_.Exception.Message) }
     Log "OK: window appeared (pid=$($p.Id))"
