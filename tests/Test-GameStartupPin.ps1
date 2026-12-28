@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Run via test_game_startup_pin.cmd. Only operate on temporary sleeper processes.
 $ErrorActionPreference = 'Stop'
-$cmd = Join-Path (Split-Path $PSScriptRoot -Parent) 'game_startup_pin.cmd'
+$cmd = Join-Path (Split-Path $PSScriptRoot -Parent) 'game.cmd'
 $root = Join-Path $env:TEMP ("Game pin test " + [guid]::NewGuid())
 # Keep the test executables outside automatic folders. A real watcher may
 # be running at the same time and must never compete with the test watcher.

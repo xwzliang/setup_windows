@@ -1,4 +1,4 @@
-# Reloaded automatically. Use game_startup_pin.cmd check gtav (or gtave, or a full path)
+# Reloaded automatically. Use game.cmd check gtav (or gtave, or a full path)
 # to see the matching rule without starting a game.
 #
 # @auto covers common game libraries and drive-root Games folders, including

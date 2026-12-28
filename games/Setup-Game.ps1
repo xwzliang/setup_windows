@@ -12,7 +12,9 @@ Aliases can be a simple folder name under C:\Games, a full path to a folder or
 Actions:
   start / launch  snapshots state (when configured) and launches via Launch-Game.ps1
   list            lists configured aliases, resolved paths, and whether found
-  check           previews the startup-pin matching rule (forwards to game_startup_pin.cmd)
+  check           previews the startup-pin matching rule (forwards to GameStartupPin.ps1)
+  pin             manages the global startup-pin watcher [install|status|remove|check|watch]
+  watch           runs the global startup-pin watcher loop (used by logon autostart)
   install         adds the game rule to pinned_games.txt, installs the startup-pin
                   watcher, writes the Startup centring autostart and Desktop launcher
   status          shows what is installed and running for the game
@@ -38,7 +40,7 @@ $RepoRoot     = Split-Path $Here -Parent
 . (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
 $CenterScript = Join-Path $Here 'Center-Game.ps1'
 $LaunchScript = Join-Path $Here 'Launch-Game.ps1'
-$PinScript    = Join-Path $RepoRoot 'game_startup_pin.cmd'
+$PinScript    = Join-Path $RepoRoot 'game_startup_pin\GameStartupPin.ps1'
 $ConfigFile   = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
 $AliasFile    = Get-ProgramAliasFile
 
@@ -62,14 +64,14 @@ function Show-AliasList($aliases) {
 }
 
 $Aliases = Read-ProgramAliases -AliasFile $AliasFile
-$ValidActions = @('install', 'remove', 'status', 'start', 'launch', 'list', 'check')
+$ValidActions = @('install', 'remove', 'status', 'start', 'launch', 'list', 'check', 'pin')
 $AliasList = ($Aliases.Keys | Sort-Object) -join ', '
 $CustomGameDir = $false
 
 if (-not $Action -and -not $Game) {
     if ($DefaultAction -eq 'start') {
         Write-Host 'Usage: game.cmd <alias> [gameDir]'
-        Write-Host '       game.cmd <list|check|install|status|remove|start> [alias] [gameDir]'
+        Write-Host '       game.cmd <list|check|pin|install|status|remove|start> [arg] [gameDir]'
         Write-Host "Aliases ($AliasFile):"
         Show-AliasList $Aliases
         exit 2
@@ -85,10 +87,18 @@ if ($ActionKey -eq 'list') {
 }
 
 if ($ActionKey -eq 'check') {
-    $checkArgs = @('check')
+    $checkArgs = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $PinScript, '-Action', 'check')
     if ($Target) { $checkArgs += $Target }
     if ($GameDir) { $checkArgs += $GameDir }
-    & $PinScript @checkArgs
+    & powershell.exe @checkArgs
+    exit $LASTEXITCODE
+}
+
+if ($ActionKey -eq 'pin') {
+    $pinAction = if ($Target) { $Target } else { 'install' }
+    $pinArgs = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $PinScript, '-Action', $pinAction)
+    if ($GameDir) { $pinArgs += $GameDir }
+    & powershell.exe @pinArgs
     exit $LASTEXITCODE
 }
 
@@ -211,7 +221,7 @@ function Invoke-Install {
         Add-Content -LiteralPath $ConfigFile -Value $PinnedGame -Encoding ASCII
         Write-Host "Added $PinnedGame to game_startup_pin\pinned_games.txt"
     }
-    & $PinScript install
+    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $PinScript -Action install
     if ($LASTEXITCODE -ne 0) { Write-Host 'Installing the startup-pin watcher failed.'; return 1 }
 
     # 2) centring watcher at logon + desktop launcher
@@ -266,7 +276,7 @@ function Invoke-Remove {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; Write-Host "Removed $f" }
         else { Write-Host "Not present: $f" }
     }
-    Write-Host 'The startup-pin watcher is managed separately; run "game_startup_pin.cmd remove" to remove it too.'
+    Write-Host 'The startup-pin watcher is managed separately; run "game.cmd pin remove" to remove it too.'
     return 0
 }
 

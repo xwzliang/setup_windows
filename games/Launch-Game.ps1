@@ -73,13 +73,31 @@ function Log([string]$msg) {
 }
 
 function Test-StartupWatcher {
-    $repoRoot = Split-Path $PSScriptRoot -Parent
-    $config = Join-Path $repoRoot 'game_startup_pin\pinned_games.txt'
+    $config = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
     try {
         $event = [Threading.EventWaitHandle]::OpenExisting('Local\GameStartupPin-' + $config.Replace('\','/').ToLowerInvariant())
         $event.Dispose()
         return $true
     } catch [Threading.WaitHandleCannotBeOpenedException] { return $false }
+}
+
+function Ensure-StartupWatcher {
+    $autostart = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
+    $autostartOk = (Test-Path -LiteralPath $autostart) -and (Select-String -LiteralPath $autostart -SimpleMatch 'game.cmd' -Quiet)
+    if ((Test-StartupWatcher) -and $autostartOk) { return $true }
+    Log 'startup watcher not running or autostart missing/outdated -> installing'
+    try {
+        $pinScript = Join-Path $RepoRoot 'game_startup_pin\GameStartupPin.ps1'
+        & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $pinScript -Action install | Out-Null
+        if ($LASTEXITCODE -eq 0 -and (Test-StartupWatcher)) {
+            Log 'startup watcher installed and running'
+            return $true
+        }
+        Log "startup watcher install failed (exit=$LASTEXITCODE); continuing with backup pin"
+    } catch {
+        Log ('startup watcher install error: ' + $_.Exception.Message + '; continuing with backup pin')
+    }
+    return $false
 }
 
 function Get-GameWindowProcess {
@@ -150,6 +168,8 @@ if ($leftovers) { Log 'stuck leftovers found -> cleaning'; Stop-Game; Start-Slee
 
 if ($SkipLaunch) { Log 'SkipLaunch set -> done'; return }
 
+$managed = Ensure-StartupWatcher
+
 Backup-State
 
 try {
@@ -161,8 +181,7 @@ try {
 }
 
 # Let the installed watcher own affinity and respect its exclusions. Only
-# use the launcher's backup pin if the watcher is absent.
-$managed = Test-StartupWatcher
+# use the launcher's backup pin if the watcher could not be started.
 $pinned = $false
 $pinDeadline = (Get-Date).AddSeconds(30)
 while (!$managed -and (Get-Date) -lt $pinDeadline) {
@@ -239,7 +258,7 @@ Stop-Game
 if (-not $NoPopup) {
     try {
         $msg = "$DisplayName did not start.`n`n" +
-               "Run game_startup_pin.cmd status to check the startup-pin watcher,`n" +
+               "Run game.cmd pin status to check the startup-pin watcher,`n" +
                "or restart Windows once and try again.`n`n" +
                "Your settings and saves are kept in $BackupRoot"
         $sh = New-Object -ComObject WScript.Shell

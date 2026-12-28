@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Use game_startup_pin.cmd. Only new processes in this session are eligible.
+# Use game.cmd pin (or game.cmd watch/check). Only new processes in this session are eligible.
 param(
     [ValidateSet('watch', 'install', 'remove', 'status', 'check')]
     [string]$Action = 'install',
@@ -23,7 +23,7 @@ $LogFile = Join-Path $env:LOCALAPPDATA 'GameStartupPin\startup-pin.log'
 $AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
 $Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 if ($Action -in 'install', 'remove', 'status' -and ($Path -or $PSBoundParameters.ContainsKey('ConfigFile'))) {
-    throw 'Use game_startup_pin.cmd install, remove or status without additional paths.'
+    throw 'Use game.cmd pin install, remove or status without additional paths.'
 }
 $ConfigFile = [IO.Path]::GetFullPath($ConfigFile)
 $StopName = 'Local\GameStartupPin-' + $ConfigFile.Replace('\','/').ToLowerInvariant()
@@ -126,7 +126,7 @@ function Invoke-Install {
     # Compile before stopping the existing watcher so a setup error leaves it running.
     Add-Type -Path (Join-Path $PSScriptRoot 'GameProcessSnapshot.cs')
     Stop-Watcher
-    $cmd = 'cmd.exe /d /c ""{0}\game_startup_pin.cmd" watch"' -f $RepoRoot
+    $cmd = 'cmd.exe /d /c ""{0}\game.cmd" watch"' -f $RepoRoot
     $vbs = 'CreateObject("WScript.Shell").Run "' + $cmd.Replace('"','""') + '", 0, False'
     Set-Content -LiteralPath $AutostartPath -Value $vbs -Encoding Unicode
     Start-Process -FilePath 'wscript.exe' -ArgumentList ('"{0}"' -f $AutostartPath) -WindowStyle Hidden
@@ -315,7 +315,7 @@ switch ($Action) {
     'status'  { Invoke-Status }
     'watch'   { Invoke-Watch }
     'check'   {
-        if (!$Path) { throw 'Usage: game_startup_pin.cmd check <alias|"C:\Games\Title\Game.exe">' }
+        if (!$Path) { throw 'Usage: game.cmd check <alias|"C:\Games\Title\Game.exe">' }
         $aliases = Read-Aliases
         $key = $Path.Trim().ToLowerInvariant()
         $target = $Path

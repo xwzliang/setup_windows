@@ -145,7 +145,7 @@ hangs on that too. Write it with
 
 ### 1. Automatic game startup watcher
 
-The logon entry starts `game_startup_pin.cmd watch` in the current user
+The logon entry starts `game.cmd watch` in the current user
 session. It takes an initial snapshot to ignore applications already running.
 Every 40 ms it checks process IDs and opens only new processes to match paths.
 A game can execute code before detection. This is a timing workaround for
@@ -210,8 +210,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 
 | File | Purpose |
 | --- | --- |
-| `game.cmd` | General entry point: `<alias>` starts the game (also supports `list`, `check`, `install`, `status`, `remove`). |
-| `game_startup_pin.cmd` | Entry point: `install` (default), `remove`, `status` for the generic watcher. |
+| `game.cmd` | General entry point: `<alias>` starts the game (also supports `list`, `check`, `pin`, `watch`, `install`, `status`, `remove`). |
 | `game_startup_pin/GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
 | `game_startup_pin/GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
 | `game_startup_pin/GameAliases.ps1` | Shared alias loader and executable auto-discovery. |
@@ -224,9 +223,9 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 ## Usage
 
 ```powershell
-.\game_startup_pin.cmd            # install autostart + start the watcher now
-.\game_startup_pin.cmd status     # watch list, autostart, running watcher, last log lines
-.\game_startup_pin.cmd remove     # stop watcher, delete autostart
+.\game.cmd pin                     # install autostart + start the watcher now
+.\game.cmd pin status              # watch list, autostart, running watcher, last log lines
+.\game.cmd pin remove              # stop watcher, delete autostart
 
 .\game.cmd gtav                    # start gtav directly
 .\game.cmd gtave                   # start gtave directly
@@ -237,7 +236,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 .\game.cmd gtav "D:\Games\Grand Theft Auto V"   # custom install folder
 ```
 
-Preview a rule with `.\game_startup_pin.cmd check gtave` (or `gtav`, or a full path).
+Preview a rule with `.\game.cmd check gtave` (or `gtav`, or a full path).
 Add an explicit name, alias, or path to `game_startup_pin/pinned_games.txt` for games outside known folders.
 
 ## Verification (2026-12-28, 8 vCPU, unpinned launch path)

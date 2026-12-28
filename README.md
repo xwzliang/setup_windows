@@ -19,11 +19,10 @@ PowerShell scripts for you.
 | `.\game.cmd install gtav` | Set up the startup-pin watcher, centring autostart, and desktop launcher for an alias. |
 | `.\game.cmd status gtav` | Check installed setup and watcher status for an alias. |
 | `.\game.cmd remove gtav` | Remove the desktop launcher and centring autostart for an alias. |
-| `.\game.cmd check gtav` | Preview the startup-pin matching rule for an alias or executable path. |
-| `.\game_startup_pin.cmd` | Start the game watcher now and at login. Run again after updating its code. |
-| `.\game_startup_pin.cmd check gtav` | Preview the matching rule using an alias (`gtav`, `gtave`) or a full executable path. |
-| `.\game_startup_pin.cmd status` | Show the watch list and whether the watcher is running. |
-| `.\game_startup_pin.cmd remove` | Stop the watcher and delete its logon autostart. |
+| `.\game.cmd check gtav` | Preview the startup-pin matching rule for an alias (`gtav`, `gtave`) or a full executable path. |
+| `.\game.cmd pin` | Install/start the global startup-pin watcher now and at login (run again after updating its code). |
+| `.\game.cmd pin status` | Show the watch list and whether the global watcher is running. |
+| `.\game.cmd pin remove` | Stop the global watcher and delete its logon autostart. |
 
 To add a game, edit [game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json).
 An entry can be just a folder name under `C:\Games`, a full path to a folder or
@@ -45,7 +44,9 @@ Supporting scripts and config files are grouped under `game_startup_pin/`,
 
 ## Games that hang during startup
 
-Run `.\game_startup_pin.cmd` once, then start games normally. The watcher
+Run `.\game.cmd pin` once to watch games launched from any shortcut or store
+(starting a game via `.\game.cmd <alias>` also installs and starts it
+automatically if missing). The watcher
 temporarily limits a newly detected game to one of its allowed logical CPUs.
 It restores the original CPU allocation after the game window appears and
 loading settles, on timeout, or when you stop or reinstall the watcher.
