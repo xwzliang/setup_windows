@@ -30,7 +30,7 @@ was ruled out, and the fix that is now installed by the scripts in this repo.
 | Memory | 200 GB |
 | GPU | RTX 4090 passed through, plus a virtual *Microsoft Basic Display Adapter* |
 | Display | Primary `\\.\DISPLAY2` (RTX 4090) at (0,0) 1920x1080@60; virtual `\\.\DISPLAY1` 1024x768 at (1920,0) |
-| Game | GTA V Enhanced v1.0.1158.13, RUNE release, `C:\Program Files (x86)\Grand Theft Auto V Enhanced` |
+| Game | GTA V Enhanced v1.0.1158.13, RUNE release, `C:\Games\Grand Theft Auto V Enhanced` |
 | Launch chain | `PlayGTAV.exe` (patched redirector, sections `RNE0/RNE1/RNE2`) → `GTA5_Enhanced.exe`; crack DLLs `version.dll` → `RUNE64.dll` → `socialclub.dll`; `socialclub_emu.ini` (`UserName=RUNE`, `UserId=101001101010`, `Offline=true`) |
 
 ## Symptoms
@@ -295,5 +295,5 @@ The watcher uses Windows PowerShell 5.1 and compiles a small C# helper at startu
   watcher pins any launch; the desktop `GTA V (Centered).vbs` adds the state
   snapshot and the failure popup.
 - `gta_v_setup.cmd` assumes the game is in
-  `C:\Program Files (x86)\Grand Theft Auto V Enhanced` unless a folder is
+  `C:\Games\Grand Theft Auto V Enhanced` unless a folder is
   passed as the second argument.

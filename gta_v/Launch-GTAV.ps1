@@ -21,7 +21,7 @@ param(
     [int]$PostWindowMaxPinSec = 90,
     [switch]$NoPopup,
     [switch]$SkipLaunch,
-    [string]$GameDir = 'C:\Program Files (x86)\Grand Theft Auto V Enhanced'
+    [string]$GameDir = 'C:\Games\Grand Theft Auto V Enhanced'
 )
 
 $ErrorActionPreference = 'Continue'

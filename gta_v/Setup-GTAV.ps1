@@ -20,7 +20,7 @@ Use gta_v_setup.cmd as the entry point.
 param(
     [ValidateSet('install', 'remove', 'status')]
     [string]$Action = 'install',
-    [string]$GameDir = 'C:\Program Files (x86)\Grand Theft Auto V Enhanced',
+    [string]$GameDir = 'C:\Games\Grand Theft Auto V Enhanced',
     [string]$PinnedGame = 'GTA5_Enhanced.exe'
 )
 

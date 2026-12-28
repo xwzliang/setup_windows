@@ -22,7 +22,7 @@ param(
     [switch]$Once,
     [string]$TargetClass = 'sgaWindow',
     [string]$TargetProcess = 'GTA5_Enhanced',
-    [string]$GameExe = 'C:\Program Files (x86)\Grand Theft Auto V Enhanced\PlayGTAV.exe',
+    [string]$GameExe = 'C:\Games\Grand Theft Auto V Enhanced\PlayGTAV.exe',
     [string]$LogFile = "$env:LOCALAPPDATA\GTAV_Tools\center.log"
 )
 
