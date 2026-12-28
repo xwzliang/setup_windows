@@ -25,6 +25,21 @@ if ($Preview) {
     if ($Phase -ne 'install') {
         Write-Output "Start sshd automatically. Allow TCP 22 on the active LAN from the local subnet only."
         Write-Output "Use $account's .ssh\authorized_keys in place of any shared administrator keys. Preserve password settings."
+        $bashCandidates = @(Join-Path $env:ProgramFiles 'Git\bin\bash.exe')
+        if (${env:ProgramFiles(x86)}) {
+            $bashCandidates += (Join-Path ${env:ProgramFiles(x86)} 'Git\bin\bash.exe')
+        }
+        $gitBash = $bashCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        $currentShell = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue).DefaultShell
+        if ($gitBash -and $currentShell -eq $gitBash) {
+            Write-Output "OpenSSH DefaultShell already uses $gitBash so ssh-copy-id works."
+        } elseif ($gitBash -and (!$currentShell -or $currentShell -match '(^|\\)cmd\.exe$')) {
+            Write-Output "Set OpenSSH DefaultShell to $gitBash (-c) so ssh-copy-id works."
+        } elseif ($currentShell) {
+            Write-Output "Preserve existing OpenSSH DefaultShell ($currentShell)."
+        } else {
+            Write-Output 'Git for Windows bash.exe not found under Program Files; OpenSSH DefaultShell unchanged.'
+        }
         Write-Output "After setup, try ssh $account@$machine.local on the same network."
     }
     return

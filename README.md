@@ -118,17 +118,23 @@ to `LocalSubnet` on the single active IPv4 LAN interface, and places a
 per-user `Match User <account>` block ahead of `Match Group administrators`
 so `.ssh\authorized_keys` works for local administrator accounts too.
 
+When Git for Windows (`C:\Program Files\Git\bin\bash.exe`) is installed
+and no custom `DefaultShell` is set, setup also sets
+`HKLM:\SOFTWARE\OpenSSH\DefaultShell` to Git Bash (`-c`). That lets
+standard `ssh-copy-id <user>@<hostname>.local` from Linux or macOS work
+directly instead of failing under `cmd.exe` (which exits 0 and writes a
+stray `%USERPROFILE%\${AUTH_KEY_FILE}` file). Interactive SSH sessions
+then open Git Bash; remove `HKLM:\SOFTWARE\OpenSSH\DefaultShell` to
+revert to `cmd.exe`.
+
 Once enabled, connect from the same LAN with
 `ssh <user>@<hostname>.local`. Windows 10 and 11 advertise `.local` names
 via mDNS (`mDNS (UDP-In)`/`(UDP-Out)` firewall rules) without installing
 Bonjour. If a Linux client cannot resolve `.local`, install/enable Avahi
 with `nss-mdns`.
 
-Do not rely on `ssh-copy-id` from Linux or macOS against Windows OpenSSH's
-default `cmd.exe` shell: `ssh-copy-id` sends POSIX shell commands that
-`cmd.exe` mishandles (it can exit 0 and create a literal
-`%USERPROFILE%\${AUTH_KEY_FILE}` file instead of updating
-`authorized_keys`). Copy the `.pub` file over `scp` and pass it to
+If Git for Windows is not installed (or you keep `cmd.exe` as
+`DefaultShell`), copy the `.pub` file over `scp` and pass it to
 `.\setup.cmd configure openssh -PublicKeyPath <path> -Apply`, or append
 the key line directly to `%USERPROFILE%\.ssh\authorized_keys`.
 

@@ -224,7 +224,7 @@ function Test-OpenSSH {
     $installPreview = Invoke-Entry setup @('install', 'openssh')
     Assert-Setup ($installPreview -match 'Install the Windows OpenSSH Server' -and $installPreview -notmatch 'Start sshd') 'Bad openssh install preview'
     $setupPreview = Invoke-Entry setup @('setup', 'openssh')
-    Assert-Setup ($setupPreview -match 'Install the Windows OpenSSH Server' -and $setupPreview -match 'Start sshd' -and $setupPreview -match '\.local') 'Bad openssh setup preview'
+    Assert-Setup ($setupPreview -match 'Install the Windows OpenSSH Server' -and $setupPreview -match 'Start sshd' -and $setupPreview -match '\.local' -and $setupPreview -match 'DefaultShell') 'Bad openssh setup preview'
     $null = Invoke-Entry setup @('run', 'openssh') -ExpectFailure
 
     $keyDir = Join-Path $root 'ssh keys'

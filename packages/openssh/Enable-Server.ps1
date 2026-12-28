@@ -77,9 +77,42 @@ try {
         Write-Status 'Restricted private host keys to SYSTEM and Administrators.'
         & "$bin\sshd.exe" -t
         if ($LASTEXITCODE) { throw 'OpenSSH rejected the server configuration.' }
+
+        # Configure a machine-wide POSIX shell (Git Bash) so ssh-copy-id from
+        # Linux/macOS works instead of failing under cmd.exe. Leave custom
+        # non-default shells intact.
+        $shellKey = 'HKLM:\SOFTWARE\OpenSSH'
+        $bashCandidates = @(Join-Path $env:ProgramFiles 'Git\bin\bash.exe')
+        if (${env:ProgramFiles(x86)}) {
+            $bashCandidates += (Join-Path ${env:ProgramFiles(x86)} 'Git\bin\bash.exe')
+        }
+        $gitBash = $bashCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        $shellChanged = $false
+        if ($gitBash) {
+            $currentShell = (Get-ItemProperty -LiteralPath $shellKey -Name DefaultShell -ErrorAction SilentlyContinue).DefaultShell
+            $currentOption = (Get-ItemProperty -LiteralPath $shellKey -Name DefaultShellCommandOption -ErrorAction SilentlyContinue).DefaultShellCommandOption
+            $canSetShell = !$currentShell -or $currentShell -match '(^|\\)cmd\.exe$' -or $currentShell -eq $gitBash
+            if ($canSetShell) {
+                if (!(Test-Path -LiteralPath $shellKey)) { New-Item -Path $shellKey -Force | Out-Null }
+                if ($currentShell -ne $gitBash) {
+                    New-ItemProperty -LiteralPath $shellKey -Name DefaultShell -PropertyType String -Value $gitBash -Force | Out-Null
+                    $shellChanged = $true
+                }
+                if ($currentOption -ne '-c') {
+                    New-ItemProperty -LiteralPath $shellKey -Name DefaultShellCommandOption -PropertyType String -Value '-c' -Force | Out-Null
+                    $shellChanged = $true
+                }
+                Write-Status "Configured OpenSSH DefaultShell to $gitBash (-c) for ssh-copy-id support."
+            } else {
+                Write-Status "Preserved existing OpenSSH DefaultShell ($currentShell)."
+            }
+        } else {
+            Write-Status 'Git for Windows bash.exe not found under Program Files; OpenSSH DefaultShell unchanged.'
+        }
+
         Set-Service sshd -StartupType Automatic
         if ($service.Status -ne 'Running') { Start-Service sshd }
-        elseif ($changed) { Restart-Service sshd }
+        elseif ($changed -or $shellChanged) { Restart-Service sshd }
         for ($i = 0; $i -lt 15; $i++) {
             Start-Sleep -Milliseconds 500
             $processId = (Get-CimInstance Win32_Service -Filter "Name='sshd'").ProcessId
