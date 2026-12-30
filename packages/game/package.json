@@ -2,10 +2,19 @@
   "description": "Launch games, center windows and manage the CPU startup-pin watcher.",
   "run": "game.cmd",
   "arguments": true,
-  "keywords": ["games", "launch", "aliases", "gtav", "gtave", "Grand Theft Auto V", "affinity", "centering", "autostart", "desktop launcher"],
-  "sources": ["games/Setup-Game.ps1", "games/Launch-Game.ps1", "games/Center-Game.ps1", "game_startup_pin/GameStartupPin.ps1", "game_startup_pin/program_aliases.json", "game_startup_pin/pinned_games.txt"],
+  "keywords": ["games", "games.txt", "games.example.txt", "generated", "program_aliases", "pinned_games", "sync", "launch", "aliases", "gtav", "gtave", "Grand Theft Auto V", "affinity", "centering", "autostart", "desktop launcher"],
+  "sources": [
+    "games/Setup-Game.ps1",
+    "games/Launch-Game.ps1",
+    "games/Center-Game.ps1",
+    "games/GameAliases.ps1",
+    "games/GameStartupPin.ps1",
+    "games/GameProcessSnapshot.cs",
+    "games/games.example.txt"
+  ],
   "examples": [
     "setup.cmd run game list",
+    "setup.cmd run game sync",
     "setup.cmd run game start gtav",
     "setup.cmd run game install gtav",
     "setup.cmd run game status gtav",

@@ -152,10 +152,12 @@ A game can execute code before detection. This is a timing workaround for
 certain startup hangs, with no guarantee of catching a race in the first
 instructions or resolving an existing deadlock.
 
-1. [Rules](../game_startup_pin/pinned_games.txt) are case-insensitive. An exclusion prefixed
-   with `!` wins, followed by explicit names or full path patterns. The
+1. Rules in `games/games.txt` (copied from [games/games.example.txt](../games/games.example.txt),
+   gitignored) are case-insensitive. An exclusion prefixed with `!` wins,
+   followed by explicit `alias = exe` entries or path patterns. The
    `@auto` rule then checks [known libraries](../README.md#games-that-hang-during-startup)
-   and skips common helpers. Changes are read about once per second.
+   and skips common helpers. Changes regenerate `games/generated/*` and are
+   read about once per second.
 2. The watcher saves the process's affinity mask and pins it to its first
    allowed CPU. If a matching child inherits the temporary single-CPU mask
    from a tracked parent, it uses the parent's saved allocation for release.
@@ -210,13 +212,13 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 
 | File | Purpose |
 | --- | --- |
-| `game.cmd` | General entry point: `<alias>` starts the game (also supports `list`, `check`, `pin`, `watch`, `install`, `status`, `remove`). |
-| `game_startup_pin/GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
-| `game_startup_pin/GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
-| `game_startup_pin/GameAliases.ps1` | Shared alias loader and executable auto-discovery. |
-| `game_startup_pin/pinned_games.txt` | Automatic detection, explicit matches (including aliases), and exclusions. |
-| `game_startup_pin/program_aliases.json` | Shared program aliases (`gtav`, `gtave`, or folder name / full path strings). |
-| `games/Setup-Game.ps1` | Implements `game.cmd` actions (`start`, `list`, `check`, `install`, `status`, `remove`). |
+| `game.cmd` | General entry point: `<alias>` starts the game (also supports `list`, `sync`, `check`, `pin`, `watch`, `install`, `status`, `remove`). |
+| `games/GameStartupPin.ps1` | Watcher loop and install/remove/status logic. |
+| `games/GameProcessSnapshot.cs` | Checks for new process IDs using Windows APIs. |
+| `games/GameAliases.ps1` | Shared config parser, common game folder exe lookup, and generator. |
+| `games/games.example.txt` | Tracked example config; copy to `games/games.txt` (gitignored). |
+| `games/generated/` | Auto-generated, gitignored `program_aliases.json` and `pinned_games.txt`. |
+| `games/Setup-Game.ps1` | Implements `game.cmd` actions (`start`, `list`, `sync`, `check`, `install`, `status`, `remove`). |
 | `games/Center-Game.ps1` | Centres a game window on the primary monitor. |
 | `games/Launch-Game.ps1` | Snapshot → launch → pin → centre → release → popup on failure. |
 
@@ -237,7 +239,7 @@ the emu folder was deliberately reset as an early (wrong) workaround.
 ```
 
 Preview a rule with `.\game.cmd check gtave` (or `gtav`, or a full path).
-Add an explicit name, alias, or path to `game_startup_pin/pinned_games.txt` for games outside known folders.
+Add `alias = exe` (or `!alias = exe` to exclude) in `games/games.txt` for games outside known folders.
 
 ## Verification (2026-12-28, 8 vCPU, unpinned launch path)
 
@@ -298,6 +300,6 @@ The watcher uses Windows PowerShell 5.1 and compiles a small C# helper at startu
 - The original `Grand Theft Auto V Enhanced.lnk` works again because the
   watcher pins any launch; the desktop `GTA V (Centered).vbs` adds the state
   snapshot and the failure popup.
-- `game.cmd` accepts any alias defined in `game_startup_pin/program_aliases.json`
-  (including `gtave` at `C:\Games\Grand Theft Auto V Enhanced` and `gtav` at
-  `C:\Games\Grand Theft Auto V`), or a custom folder path override.
+- `game.cmd` accepts any alias defined in `games/games.txt`
+  (copy from `games/games.example.txt`, such as `gtav = GTA5.exe` and
+  `gtave = GTA5_Enhanced.exe`), or a custom folder path override.

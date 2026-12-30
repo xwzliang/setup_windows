@@ -5,8 +5,8 @@ Launches GTA V or GTA V Enhanced reliably: snapshots state, starts the game,
 pins it to one CPU while it initialises and releases the pin when the window appears.
 
 .DESCRIPTION
-Accepts program aliases defined in game_startup_pin\program_aliases.json
-(for example: gtav, gtave). Defaults to gtave.
+Accepts program aliases defined in games\games.txt
+(auto-generated into games\generated\program_aliases.json). Defaults to gtave.
 
 Used by game.cmd and the desktop launcher shortcut written by game.cmd.
 The generic GameStartupPin watcher does the same pin for every launch path;
@@ -30,10 +30,8 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$RepoRoot = Split-Path $PSScriptRoot -Parent
-. (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
-$AliasFile = Get-ProgramAliasFile
-$Aliases = Read-ProgramAliases -AliasFile $AliasFile
+. (Join-Path $PSScriptRoot 'GameAliases.ps1')
+$Aliases = Read-ProgramAliases
 $GameKey = $Game.Trim().ToLowerInvariant()
 if (-not $Aliases.ContainsKey($GameKey)) {
     throw "Unknown alias '$Game'. Valid aliases: $(($Aliases.Keys | Sort-Object) -join ', ')."
@@ -73,7 +71,7 @@ function Log([string]$msg) {
 }
 
 function Test-StartupWatcher {
-    $config = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
+    $config = Get-GamesConfigFile
     try {
         $event = [Threading.EventWaitHandle]::OpenExisting('Local\GameStartupPin-' + $config.Replace('\','/').ToLowerInvariant())
         $event.Dispose()
@@ -87,7 +85,7 @@ function Ensure-StartupWatcher {
     if ((Test-StartupWatcher) -and $autostartOk) { return $true }
     Log 'startup watcher not running or autostart missing/outdated -> installing'
     try {
-        $pinScript = Join-Path $RepoRoot 'game_startup_pin\GameStartupPin.ps1'
+        $pinScript = Join-Path $PSScriptRoot 'GameStartupPin.ps1'
         & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $pinScript -Action install | Out-Null
         if ($LASTEXITCODE -eq 0 -and (Test-StartupWatcher)) {
             Log 'startup watcher installed and running'

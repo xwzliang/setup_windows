@@ -4,7 +4,8 @@ param(
     [ValidateSet('watch', 'install', 'remove', 'status', 'check')]
     [string]$Action = 'install',
     [string]$Path,
-    [string]$ConfigFile = (Join-Path $PSScriptRoot 'pinned_games.txt'),
+    [string]$ConfigFile,
+    [string]$GeneratedDir,
     [int]$PinReleaseDelaySec = 3,
     [int]$ReleaseWorkingSetMB = 1800,
     [int]$PostWindowMinPinSec = 10,
@@ -18,7 +19,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'GameAliases.ps1')
-$AliasFile = Get-ProgramAliasFile
+$DefaultConfigFile = Get-GamesConfigFile
+$ExampleConfigFile = Get-GamesExampleFile
+$UsingDefaultConfig = -not $PSBoundParameters.ContainsKey('ConfigFile') -or -not $ConfigFile
+if ($UsingDefaultConfig) { $ConfigFile = $DefaultConfigFile }
+if (-not $GeneratedDir) { $GeneratedDir = Get-GeneratedGamesDir }
+$AliasFile = Get-ProgramAliasFile -GeneratedDir $GeneratedDir
+$GeneratedPinnedFile = Get-PinnedGamesFile -GeneratedDir $GeneratedDir
+$LegacyPinScript = Join-Path $RepoRoot 'game_startup_pin\GameStartupPin.ps1'
+$LegacyConfigFile = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
 $LogFile = Join-Path $env:LOCALAPPDATA 'GameStartupPin\startup-pin.log'
 $AutostartPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'GameStartupPin-Autostart.vbs'
 $Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
@@ -27,6 +36,7 @@ if ($Action -in 'install', 'remove', 'status' -and ($Path -or $PSBoundParameters
 }
 $ConfigFile = [IO.Path]::GetFullPath($ConfigFile)
 $StopName = 'Local\GameStartupPin-' + $ConfigFile.Replace('\','/').ToLowerInvariant()
+$LegacyStopName = 'Local\GameStartupPin-' + $LegacyConfigFile.Replace('\','/').ToLowerInvariant()
 
 function Write-Log([string]$msg) {
     try {
@@ -35,8 +45,16 @@ function Write-Log([string]$msg) {
     } catch { }
 }
 
+function Sync-DefaultConfig([switch]$Force) {
+    if (-not $UsingDefaultConfig) { return }
+    if (Test-Path -LiteralPath $ConfigFile -PathType Leaf) {
+        $null = Sync-GameConfig -ConfigFile $ConfigFile -GeneratedDir $GeneratedDir -Force:$Force
+    }
+}
+
 function Read-Aliases {
-    return (Read-ProgramAliases -AliasFile $AliasFile)
+    Sync-DefaultConfig
+    return (Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync)
 }
 
 function Expand-AliasPattern([string]$pattern, $aliases) {
@@ -44,20 +62,47 @@ function Expand-AliasPattern([string]$pattern, $aliases) {
     if ($aliases.ContainsKey($key)) {
         $entry = $aliases[$key]
         if ($entry.exe) {
-            if ($entry.exe -match '[\\/]') { return (Join-Path $entry.gameDir $entry.exe) }
+            if ($entry.exe -match '[\\/]' -and $entry.gameDir) { return (Join-Path $entry.gameDir $entry.exe) }
             return $entry.exe
         }
     }
     return $pattern
 }
 
-function Read-Rules {
-    $aliases = Read-Aliases
-    $rules = @{ Auto = $false; Include = @(); Exclude = @() }
-    foreach ($line in [IO.File]::ReadAllLines($ConfigFile)) {
+function Read-Rules([switch]$AllowMissingDefault) {
+    if ($UsingDefaultConfig) {
+        if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+            if ($AllowMissingDefault) {
+                return @{ Auto = $true; Include = @(); Exclude = @(); MissingConfig = $true }
+            }
+            throw "Missing config file: $ConfigFile. Copy $ExampleConfigFile to $ConfigFile and edit it."
+        }
+        Sync-DefaultConfig
+        $aliases = Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync
+        $ruleSource = $GeneratedPinnedFile
+    } else {
+        $aliases = Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync
+        $ruleSource = $ConfigFile
+    }
+
+    $rules = @{ Auto = $false; Include = @(); Exclude = @(); MissingConfig = $false }
+    if (-not (Test-Path -LiteralPath $ruleSource -PathType Leaf)) { return $rules }
+    foreach ($line in [IO.File]::ReadAllLines($ruleSource)) {
         $text = $line.Trim().Replace('/', '\')
-        if (!$text -or $text.StartsWith('#')) { continue }
+        if (!$text -or $text.StartsWith('#') -or $text.StartsWith(';')) { continue }
         if ($text -eq '@auto') { $rules.Auto = $true; continue }
+        if ($text -match '^(!?[^=]+?)\s*=\s*(.+)$') {
+            $rawAlias = $Matches[1].Trim()
+            $rawVal = $Matches[2].Trim().Trim('"').Trim("'")
+            $excluded = $rawAlias.StartsWith('!')
+            $aliasKey = $(if ($excluded) { $rawAlias.Substring(1).Trim() } else { $rawAlias }).ToLowerInvariant()
+            $pattern = Expand-AliasPattern $aliasKey $aliases
+            if ($pattern -eq $aliasKey) {
+                $pattern = if ($rawVal -match '[\\/]') { $rawVal } else { $rawVal }
+            }
+            if ($excluded) { $rules.Exclude += $pattern } else { $rules.Include += $pattern }
+            continue
+        }
         if ($text.StartsWith('!')) { $rules.Exclude += (Expand-AliasPattern $text.Substring(1).Trim() $aliases) }
         else { $rules.Include += (Expand-AliasPattern $text $aliases) }
     }
@@ -89,8 +134,9 @@ function Get-GameRule($rules, [string]$image) {
 }
 
 function Get-WatcherProcesses {
-    # Only this repo's watcher in our session, never an editor or a status command.
-    $watch = '-File\s+"?' + [regex]::Escape($PSCommandPath) + '"?\s+(?:-Action\s+)?watch\s*$'
+    # Only this repo's watcher in our session (or legacy game_startup_pin path), never an editor or a status command.
+    $scriptPattern = '(?:' + [regex]::Escape($PSCommandPath) + '|' + [regex]::Escape($LegacyPinScript) + ')'
+    $watch = '-File\s+"?' + $scriptPattern + '"?\s+(?:-Action\s+)?watch\s*$'
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe' AND SessionId=$Session" |
         Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $watch }
 }
@@ -98,9 +144,12 @@ function Get-WatcherProcesses {
 function Stop-Watcher {
     $workers = @(Get-WatcherProcesses)
     if (!$workers.Count) { return }
-    try {
-        $signal = [Threading.EventWaitHandle]::OpenExisting($StopName)
-    } catch [Threading.WaitHandleCannotBeOpenedException] {
+    $signals = @()
+    foreach ($eventName in @($StopName, $LegacyStopName) | Select-Object -Unique) {
+        try { $signals += [Threading.EventWaitHandle]::OpenExisting($eventName) }
+        catch [Threading.WaitHandleCannotBeOpenedException] { }
+    }
+    if (!$signals.Count) {
         # The original watcher had no stop event. Only migrate it when idle.
         if (Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue) {
             throw 'Close the game before upgrading the legacy watcher.'
@@ -113,7 +162,9 @@ function Stop-Watcher {
         }
         return
     }
-    try { [void]$signal.Set() } finally { $signal.Dispose() }
+    foreach ($signal in $signals) {
+        try { [void]$signal.Set() } finally { $signal.Dispose() }
+    }
     foreach ($worker in $workers) {
         $process = Get-Process -Id $worker.ProcessId -ErrorAction SilentlyContinue
         if ($process -and !$process.WaitForExit(5000)) { throw 'Watcher did not stop. Check the log.' }
@@ -143,11 +194,16 @@ function Invoke-Install {
 }
 
 function Invoke-Status {
-    $rules = Read-Rules
     Write-Host "Config: $ConfigFile"
-    Write-Host "Automatic game folders: $($rules.Auto)"
-    foreach ($p in $rules.Include) { Write-Host "  $p" }
-    foreach ($p in $rules.Exclude) { Write-Host "  !$p" }
+    if ($UsingDefaultConfig -and -not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+        Write-Host "Config missing: copy $ExampleConfigFile to $ConfigFile and edit it."
+    } else {
+        $rules = Read-Rules
+        if ($UsingDefaultConfig) { Write-Host "Generated rules: $GeneratedPinnedFile" }
+        Write-Host "Automatic game folders: $($rules.Auto)"
+        foreach ($p in $rules.Include) { Write-Host "  $p" }
+        foreach ($p in $rules.Exclude) { Write-Host "  !$p" }
+    }
     if (Test-Path -LiteralPath $AutostartPath) { Write-Host "Autostart: $AutostartPath" }
     else { Write-Host 'Autostart: not installed' }
     $workers = @(Get-WatcherProcesses)
@@ -253,8 +309,8 @@ function Get-ReleaseReason($t, $now) {
 function Invoke-Watch {
     Add-Type -Path (Join-Path $PSScriptRoot 'GameProcessSnapshot.cs')
     $snapshot = [GameProcessSnapshot]::new()
-    $stamp = [IO.File]::GetLastWriteTimeUtc($ConfigFile)
     $rules = Read-Rules
+    $stamp = [IO.File]::GetLastWriteTimeUtc($ConfigFile)
     $tracked = @{}
     $created = $false
     $stop = [Threading.EventWaitHandle]::new($false, 'ManualReset', $StopName, [ref]$created)
@@ -272,6 +328,7 @@ function Invoke-Watch {
                 $latest = [IO.File]::GetLastWriteTimeUtc($ConfigFile)
                 if ($latest -ne $stamp) {
                     try {
+                        Sync-DefaultConfig -Force
                         $rules = Read-Rules
                         $stamp = $latest
                         Write-Log "rules reloaded auto=$($rules.Auto)"
@@ -316,6 +373,7 @@ switch ($Action) {
     'watch'   { Invoke-Watch }
     'check'   {
         if (!$Path) { throw 'Usage: game.cmd check <alias|"C:\Games\Title\Game.exe">' }
+        $rules = Read-Rules -AllowMissingDefault
         $aliases = Read-Aliases
         $key = $Path.Trim().ToLowerInvariant()
         $target = $Path
@@ -326,9 +384,10 @@ switch ($Action) {
                 Write-Host "skip: executable not found -- $($entry.gameDir) (alias: $key)"
                 break
             }
-            $target = Join-Path $entry.gameDir $entry.exe
+            $target = if ($entry.gameDir) { Join-Path $entry.gameDir $entry.exe } else { $entry.exe }
             $note = " (alias: $key)"
         }
-        Write-Host "$(Get-GameRule (Read-Rules) $target) -- $target$note"
+        if ($rules.MissingConfig) { $note += ' (no games\games.txt yet; using default @auto)' }
+        Write-Host "$(Get-GameRule $rules $target) -- $target$note"
     }
 }

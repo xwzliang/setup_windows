@@ -7,5 +7,5 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0games\Setup-
 exit /b %errorlevel%
 
 :run_pin
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0game_startup_pin\GameStartupPin.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0games\GameStartupPin.ps1" %*
 exit /b %errorlevel%

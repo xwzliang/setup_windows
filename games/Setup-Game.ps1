@@ -1,22 +1,26 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Manages and starts games configured in game_startup_pin\program_aliases.json.
+Manages and starts games configured in games\games.txt.
 
 .DESCRIPTION
 Use game.cmd (default action: start).
 
-Aliases can be a simple folder name under C:\Games, a full path to a folder or
-.exe, or an object with custom overrides (like gtav and gtave).
+Copy games\games.example.txt to games\games.txt and list one game per line:
+  alias = exe (full path, or just a filename in common game folders)
+
+Generated files under games\generated\ (program_aliases.json and
+pinned_games.txt) are refreshed automatically when game.cmd runs.
 
 Actions:
   start / launch  snapshots state (when configured) and launches via Launch-Game.ps1
   list            lists configured aliases, resolved paths, and whether found
+  sync            regenerates games\generated\ from games\games.txt
   check           previews the startup-pin matching rule (forwards to GameStartupPin.ps1)
   pin             manages the global startup-pin watcher [install|status|remove|check|watch]
   watch           runs the global startup-pin watcher loop (used by logon autostart)
-  install         adds the game rule to pinned_games.txt, installs the startup-pin
-                  watcher, writes the Startup centring autostart and Desktop launcher
+  install         installs the startup-pin watcher, writes the Startup centring
+                  autostart and Desktop launcher for the game
   status          shows what is installed and running for the game
   remove          stops the centring watcher and deletes both .vbs files
 #>
@@ -36,55 +40,45 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Here         = $PSScriptRoot
-$RepoRoot     = Split-Path $Here -Parent
-. (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
+. (Join-Path $Here 'GameAliases.ps1')
 $CenterScript = Join-Path $Here 'Center-Game.ps1'
 $LaunchScript = Join-Path $Here 'Launch-Game.ps1'
-$PinScript    = Join-Path $RepoRoot 'game_startup_pin\GameStartupPin.ps1'
-$ConfigFile   = Join-Path $RepoRoot 'game_startup_pin\pinned_games.txt'
-$AliasFile    = Get-ProgramAliasFile
+$PinScript    = Join-Path $Here 'GameStartupPin.ps1'
+$ConfigFile   = Get-GamesConfigFile
+$ExampleFile  = Get-GamesExampleFile
+$GeneratedDir = Get-GeneratedGamesDir
+$AliasFile    = Get-ProgramAliasFile -GeneratedDir $GeneratedDir
+$PinnedFile   = Get-PinnedGamesFile -GeneratedDir $GeneratedDir
 
 function Test-PathLike([string]$value) {
     return ($value -match '[\\/:]') -or (Test-Path -LiteralPath $value)
 }
 
+function Show-MissingConfigHint {
+    Write-Host "No config file found: $ConfigFile"
+    Write-Host "Copy $ExampleFile to $ConfigFile and add your games (alias = exe)."
+}
+
 function Show-AliasList($aliases) {
+    if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+        Show-MissingConfigHint
+        return
+    }
     if ($aliases.Count -eq 0) {
-        Write-Host "No aliases defined in $AliasFile"
+        Write-Host "No aliases defined in $ConfigFile"
         return
     }
     foreach ($key in ($aliases.Keys | Sort-Object)) {
         $p = $aliases[$key]
-        $fullExe = if ($p.exe -and $p.gameDir) { Join-Path $p.gameDir $p.exe } else { $p.gameDir }
-        $state = if ($fullExe -and (Test-Path -LiteralPath $fullExe)) { 'found' }
+        $fullExe = if ($p.exe -and $p.gameDir) { Join-Path $p.gameDir $p.exe } elseif ($p.exe) { $p.exe } else { $p.gameDir }
+        $state = if ($p.exe -and $p.gameDir -and (Test-Path -LiteralPath $fullExe)) { 'found' }
                  elseif ($p.gameDir -and (Test-Path -LiteralPath $p.gameDir)) { 'dir found, exe missing' }
                  else { 'missing' }
         Write-Host ("{0,-12} {1} [{2}]" -f $key, $fullExe, $state)
     }
 }
 
-$Aliases = Read-ProgramAliases -AliasFile $AliasFile
-$ValidActions = @('install', 'remove', 'status', 'start', 'launch', 'list', 'check', 'pin')
-$AliasList = ($Aliases.Keys | Sort-Object) -join ', '
-$CustomGameDir = $false
-
-if (-not $Action -and -not $Game) {
-    if ($DefaultAction -eq 'start') {
-        Write-Host 'Usage: game.cmd <alias> [gameDir]'
-        Write-Host '       game.cmd <list|check|pin|install|status|remove|start> [arg] [gameDir]'
-        Write-Host "Aliases ($AliasFile):"
-        Show-AliasList $Aliases
-        exit 2
-    }
-    $Action = $DefaultAction
-}
-
-$ActionKey = if ($Action) { $Action.Trim().ToLowerInvariant() } else { $DefaultAction }
-
-if ($ActionKey -eq 'list') {
-    Show-AliasList $Aliases
-    exit 0
-}
+$ActionKey = if ($Action) { $Action.Trim().ToLowerInvariant() } else { '' }
 
 if ($ActionKey -eq 'check') {
     $checkArgs = @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', $PinScript, '-Action', 'check')
@@ -102,17 +96,63 @@ if ($ActionKey -eq 'pin') {
     exit $LASTEXITCODE
 }
 
+if ($ActionKey -eq 'sync') {
+    if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+        Show-MissingConfigHint
+        exit 1
+    }
+    $null = Sync-GameConfig -ConfigFile $ConfigFile -GeneratedDir $GeneratedDir -Force
+    $Aliases = Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync
+    Write-Host "Generated $AliasFile"
+    Write-Host "Generated $PinnedFile"
+    Show-AliasList $Aliases
+    exit 0
+}
+
+$null = Sync-GameConfig -ConfigFile $ConfigFile -GeneratedDir $GeneratedDir
+$Aliases = Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync
+$ValidActions = @('install', 'remove', 'status', 'start', 'launch', 'list', 'check', 'pin', 'sync')
+$AliasList = ($Aliases.Keys | Sort-Object) -join ', '
+$CustomGameDir = $false
+
+if (-not $Action -and -not $Game) {
+    if ($DefaultAction -eq 'start') {
+        Write-Host 'Usage: game.cmd <alias> [gameDir]'
+        Write-Host '       game.cmd <list|sync|check|pin|install|status|remove|start> [arg] [gameDir]'
+        if (Test-Path -LiteralPath $ConfigFile -PathType Leaf) {
+            Write-Host "Aliases ($ConfigFile):"
+        }
+        Show-AliasList $Aliases
+        exit 2
+    }
+    $Action = $DefaultAction
+}
+
+$ActionKey = if ($Action) { $Action.Trim().ToLowerInvariant() } else { $DefaultAction }
+
+if ($ActionKey -eq 'list') {
+    Show-AliasList $Aliases
+    exit 0
+}
+
+if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+    Show-MissingConfigHint
+    exit 1
+}
+
 if ($Game) {
     $GameKey = $Game.Trim().ToLowerInvariant()
 } elseif ($ActionKey -in $ValidActions) {
-    $GameKey = 'gtave'
+    if ($Aliases.ContainsKey('gtave')) { $GameKey = 'gtave' }
+    elseif ($Aliases.Count -eq 1) { $GameKey = @($Aliases.Keys)[0] }
+    else { throw "Specify a game alias. Valid aliases: $AliasList." }
 } elseif ($Aliases.ContainsKey($ActionKey)) {
     # Allow: game.cmd gtav ["D:\Custom\Dir"]
     if ($Target -and -not $GameDir) { $GameDir = $Target; $Target = $null }
     $GameKey = $ActionKey
     $ActionKey = $DefaultAction
 } else {
-    throw "Unknown alias or action '$Action'. Valid aliases: $AliasList. Add more in $AliasFile."
+    throw "Unknown alias or action '$Action'. Valid aliases: $AliasList. Edit $ConfigFile to add more."
 }
 
 if ($ActionKey -notin $ValidActions) {
@@ -131,7 +171,7 @@ if ($Target) {
 }
 
 if (-not $Aliases.ContainsKey($GameKey)) {
-    throw "Unknown alias '$GameKey'. Valid aliases: $AliasList. Add more in $AliasFile."
+    throw "Unknown alias '$GameKey'. Valid aliases: $AliasList. Edit $ConfigFile to add more."
 }
 
 $Profile = $Aliases[$GameKey]
@@ -154,7 +194,7 @@ if (-not $PinnedGame) {
 }
 
 $DisplayName  = $Profile.displayName
-$LauncherExe  = if ($LauncherFile -and $GameDir) { Join-Path $GameDir $LauncherFile } else { $GameDir }
+$LauncherExe  = if ($LauncherFile -and $GameDir) { Join-Path $GameDir $LauncherFile } elseif ($LauncherFile) { $LauncherFile } else { $GameDir }
 $StartupDir   = [Environment]::GetFolderPath('Startup')
 $DesktopDir   = [Environment]::GetFolderPath('Desktop')
 $CenterVbs    = Join-Path $StartupDir $Profile.centerAutostartVbs
@@ -199,28 +239,29 @@ function Stop-CenterWatcher {
     return $stopped
 }
 
-function Test-PinnedRulePresent {
-    if (-not $PinnedGame) { return $false }
-    $patterns = @(Get-Content -LiteralPath $ConfigFile -ErrorAction SilentlyContinue |
+function Get-PinnedRuleState {
+    if (-not $PinnedGame -or -not (Test-Path -LiteralPath $PinnedFile -PathType Leaf)) { return 'none' }
+    $lines = @(Get-Content -LiteralPath $PinnedFile -ErrorAction SilentlyContinue |
         ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -and -not $_.StartsWith('#') })
-    return ($patterns -contains $PinnedGame.ToLowerInvariant()) -or ($patterns -contains $GameKey)
+    $exeLower = $PinnedGame.ToLowerInvariant()
+    $fullLower = if ($DetectedExe -and $GameDir) { (Join-Path $GameDir $DetectedExe).ToLowerInvariant() } else { '' }
+    if (($lines -contains "!$exeLower") -or ($fullLower -and ($lines -contains "!$fullLower")) -or ($lines -contains "!$GameKey")) { return 'excluded' }
+    if (($lines -contains $exeLower) -or ($fullLower -and ($lines -contains $fullLower)) -or ($lines -contains $GameKey)) { return 'included' }
+    return 'none'
 }
 
 function Invoke-Install {
     foreach ($f in $CenterScript, $LaunchScript, $PinScript, $ConfigFile) {
         if (-not (Test-Path -LiteralPath $f)) { Write-Host "Missing file: $f"; return 1 }
     }
-    if (-not $LauncherFile -or -not (Test-Path -LiteralPath $LauncherExe)) {
+    if (-not $GameDir -or -not $LauncherFile -or -not (Test-Path -LiteralPath $LauncherExe)) {
         Write-Host "$DisplayName ($GameKey) not found: $LauncherExe"
         Write-Host "Pass the install folder if it is somewhere else: game.cmd install $GameKey `"D:\path\to\game`""
         return 1
     }
 
-    # 1) startup-pin watcher: make sure the game exe (or alias) is on the watch list
-    if ($PinnedGame -and -not (Test-PinnedRulePresent)) {
-        Add-Content -LiteralPath $ConfigFile -Value $PinnedGame -Encoding ASCII
-        Write-Host "Added $PinnedGame to game_startup_pin\pinned_games.txt"
-    }
+    # 1) regenerate derived files and install startup-pin watcher
+    $null = Sync-GameConfig -ConfigFile $ConfigFile -GeneratedDir $GeneratedDir -Force
     & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $PinScript -Action install
     if ($LASTEXITCODE -ne 0) { Write-Host 'Installing the startup-pin watcher failed.'; return 1 }
 
@@ -282,7 +323,8 @@ function Invoke-Remove {
 
 function Invoke-Status {
     Write-Host ("Alias: $GameKey ($DisplayName)")
-    Write-Host ("Game: $LauncherExe (" + $(if ($LauncherFile -and (Test-Path -LiteralPath $LauncherExe)) { 'found' } else { 'missing' }) + ")")
+    Write-Host ("Config: $ConfigFile")
+    Write-Host ("Game: $LauncherExe (" + $(if ($GameDir -and $LauncherFile -and (Test-Path -LiteralPath $LauncherExe)) { 'found' } else { 'missing' }) + ")")
     Write-Host ("Autostart: " + $(if (Test-Path -LiteralPath $CenterVbs) { $CenterVbs } else { 'not installed' }))
     Write-Host ("Desktop launcher: " + $(if (Test-Path -LiteralPath $DesktopVbs) { $DesktopVbs } else { 'not installed' }))
 
@@ -290,15 +332,20 @@ function Invoke-Status {
     if ($w.Count -gt 0) { Write-Host ("Centring watcher: running (pid " + (($w | ForEach-Object { $_.ProcessId }) -join ', ') + ")") }
     else { Write-Host 'Centring watcher: not running' }
 
-    if ($PinnedGame -and (Test-PinnedRulePresent)) { Write-Host "Startup pin: $PinnedGame ($GameKey) is in game_startup_pin\pinned_games.txt" }
-    elseif ($PinnedGame) { Write-Host "Startup pin: $PinnedGame ($GameKey) is NOT in game_startup_pin\pinned_games.txt (covered by @auto if in C:\Games)" }
-    else { Write-Host "Startup pin: executable not detected yet for $GameKey" }
+    switch (Get-PinnedRuleState) {
+        'included' { Write-Host "Startup pin: $PinnedGame ($GameKey) is pinned (from $ConfigFile)" }
+        'excluded' { Write-Host "Startup pin: $PinnedGame ($GameKey) is excluded (! prefix in $ConfigFile)" }
+        default    {
+            if ($PinnedGame) { Write-Host "Startup pin: $PinnedGame ($GameKey) is covered only by @auto if in a recognized game folder" }
+            else { Write-Host "Startup pin: executable not detected yet for $GameKey" }
+        }
+    }
     return 0
 }
 
 function Invoke-Start {
     if (-not (Test-Path -LiteralPath $LaunchScript)) { Write-Host "Missing file: $LaunchScript"; return 1 }
-    if (-not $LauncherFile -or -not (Test-Path -LiteralPath $LauncherExe)) {
+    if (-not $GameDir -or -not $LauncherFile -or -not (Test-Path -LiteralPath $LauncherExe)) {
         Write-Host "$DisplayName ($GameKey) not found: $LauncherExe"
         Write-Host "Pass the install folder if it is somewhere else: game.cmd $GameKey `"D:\path\to\game`""
         return 1

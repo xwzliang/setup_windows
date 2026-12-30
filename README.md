@@ -206,22 +206,26 @@ existing shortcuts keep working.
 Run `.\tests\test_setup.cmd` for offline tests with temporary apps,
 shortcuts and a test dotfiles checkout.
 
-## Game aliases
+## Game configuration
 
-To add a game, edit [game_startup_pin/program_aliases.json](game_startup_pin/program_aliases.json).
-An entry can be just a folder name under `C:\Games`, a full path to a folder or
-`.exe`, or an object for custom overrides (as used by `gtav` and `gtave`):
+Copy [games/games.example.txt](games/games.example.txt) to `games/games.txt`
+(ignored by git) and list one game per line as `alias = exe`. An entry can be
+just a filename in common game folders, a folder name, or a full path to an
+`.exe` or folder:
 
-```json
-{
-  "hades": "Hades",
-  "elden": "D:\\SteamLibrary\\steamapps\\common\\ELDEN RING\\Game\\eldenring.exe"
-}
+```ini
+@auto
+gtav = GTA5.exe
+gtave = GTA5_Enhanced.exe
+elden = D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe
+# !mytool = C:\Games\My Tools\Tool.exe
 ```
 
-For folder entries, the launcher automatically skips installers, crash handlers,
-and helper executables when picking the game `.exe`. Aliases also work in
-`pinned_games.txt` (including `!alias` exclusions).
+`games/generated/program_aliases.json` and `games/generated/pinned_games.txt`
+(also ignored by git) are generated automatically whenever `game.cmd` runs, or
+explicitly with `.\game.cmd sync` (`.\setup.cmd run game sync -Apply`). For
+folder entries, the launcher automatically skips installers, crash handlers,
+and helper executables when picking the game `.exe`.
 
 ## Games that hang during startup
 
@@ -241,11 +245,11 @@ Common launchers, installers, crash reporters and anti-cheat helpers are
 skipped. Matching uses the running executable's path, so it needs no library
 scan or shortcut changes.
 
-Edit [game_startup_pin/pinned_games.txt](game_startup_pin/pinned_games.txt) to adjust the rules. Changes apply
-to new launches within about one second. Exclusions such as `!Example.exe`
-take priority over explicit names or path patterns, then automatic detection.
-Comment out `@auto` to use only explicit rules. Use `check` to preview a path
-and `status` to see recent activity.
+Edit `games/games.txt` to adjust the rules. Changes regenerate the derived
+files and apply to new launches within about one second. Exclusions such as
+`!alias = Game.exe` or `!Example.exe` take priority over explicit rules, then
+automatic detection. Comment out `@auto` to use only explicit rules. Use
+`check` to preview a path and `status` to see recent activity.
 
 Folder matching is a heuristic. Some games start more slowly on one CPU or
 hang before the watcher sees them. The watcher checks new process IDs about

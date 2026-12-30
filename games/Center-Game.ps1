@@ -29,10 +29,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$RepoRoot = Split-Path $PSScriptRoot -Parent
-. (Join-Path $RepoRoot 'game_startup_pin\GameAliases.ps1')
-$AliasFile = Get-ProgramAliasFile
-$Aliases = Read-ProgramAliases -AliasFile $AliasFile
+. (Join-Path $PSScriptRoot 'GameAliases.ps1')
+$Aliases = Read-ProgramAliases
 $GameKey = $Game.Trim().ToLowerInvariant()
 if (-not $Aliases.ContainsKey($GameKey)) {
     throw "Unknown alias '$Game'. Valid aliases: $(($Aliases.Keys | Sort-Object) -join ', ')."

@@ -51,7 +51,7 @@ function Wait-Log([string]$text) {
 
 function Test-Release {
     # Simulate window/memory samples without displaying a game window.
-    . (Join-Path (Split-Path $cmd -Parent) 'game_startup_pin\GameStartupPin.ps1') check 'C:\Games\Game.exe' 6>$null
+    . (Join-Path (Split-Path $cmd -Parent) 'games\GameStartupPin.ps1') check 'C:\Games\Game.exe' -ConfigFile $config -GeneratedDir $genDir 6>$null
     $p = [pscustomobject]@{ HasExited = $false; MainWindowHandle = 12; WorkingSet64 = 2GB }
     $p | Add-Member ScriptMethod Refresh {}
     $now = Get-Date
@@ -96,18 +96,60 @@ public class Sleeper {
     Add-Type -TypeDefinition $source -OutputAssembly $game -OutputType WindowsApplication
     Copy-Item -LiteralPath $game -Destination $helper
     $env:LOCALAPPDATA = $root
+    $genDir = Join-Path $root 'generated'
+    Set-Content -LiteralPath $config -Value '@auto'
     Test-Release
-    . (Join-Path (Split-Path $cmd -Parent) 'game_startup_pin\GameAliases.ps1')
+    . (Join-Path (Split-Path $cmd -Parent) 'games\GameAliases.ps1')
     $shorthandFile = Join-Path $root 'aliases.json'
     @{
         folder = 'Test Game'
         exepath = $game
         obj = @{ gameDir = $library }
     } | ConvertTo-Json | Set-Content -LiteralPath $shorthandFile -Encoding UTF8
-    $parsedAliases = Read-ProgramAliases -AliasFile $shorthandFile
+    $parsedAliases = Read-ProgramAliases -AliasFile $shorthandFile -NoSync
     if ($parsedAliases['folder'].gameDir -ne 'C:\Games\Test Game') { throw "Bad folder alias: $($parsedAliases['folder'].gameDir)" }
     if ($parsedAliases['exepath'].exe -ne 'SampleGame.exe' -or $parsedAliases['exepath'].gameDir -ne $library) { throw 'Bad exe path alias' }
     if ($parsedAliases['obj'].exe -ne 'SampleGame.exe') { throw "Expected SampleGame.exe (skipping SampleLauncher.exe), got $($parsedAliases['obj'].exe)" }
+
+    # Test single-file config parsing, common folder lookup, and auto-generation.
+    $singleCfg = Join-Path $root 'games.txt'
+    $singleGen = Join-Path $root 'single-gen'
+    Set-Content -LiteralPath $singleCfg -Value @(
+        '@auto'
+        'sample = SampleGame.exe'
+        "direct = $game"
+        'folder = Test Game'
+        '!ignored = SampleLauncher.exe'
+        'gtav = C:\Games\Grand Theft Auto V\GTA5.exe'
+        'gtave = C:\Games\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+    )
+    if (-not (Sync-GameConfig -ConfigFile $singleCfg -GeneratedDir $singleGen -SearchRoots @($root) -Force)) {
+        throw 'Sync-GameConfig did not generate outputs'
+    }
+    $genAliasFile = Get-ProgramAliasFile -GeneratedDir $singleGen
+    $genPinnedFile = Get-PinnedGamesFile -GeneratedDir $singleGen
+    if (-not (Test-Path -LiteralPath $genAliasFile) -or -not (Test-Path -LiteralPath $genPinnedFile)) {
+        throw 'Generated files missing'
+    }
+    $genAliases = Read-ProgramAliases -AliasFile $genAliasFile -NoSync
+    if ($genAliases['sample'].gameDir -ne $library -or $genAliases['sample'].exe -ne 'SampleGame.exe') {
+        throw "Bad bare-exe discovery: $($genAliases['sample'].gameDir)\$($genAliases['sample'].exe)"
+    }
+    if ($genAliases['direct'].gameDir -ne $library -or $genAliases['direct'].exe -ne 'SampleGame.exe') {
+        throw 'Bad full-path entry in games.txt'
+    }
+    if ($genAliases['folder'].gameDir -ne $library -or $genAliases['folder'].exe -ne 'SampleGame.exe') {
+        throw 'Bad folder-name entry in games.txt'
+    }
+    if ($genAliases['gtave'].windowClass -ne 'sgaWindow') {
+        throw "Expected known-game default windowClass for gtave, got '$($genAliases['gtave'].windowClass)'"
+    }
+    $genPinText = Get-Content -LiteralPath $genPinnedFile -Raw
+    if ($genPinText -notmatch '(?m)^@auto\r?$' -or $genPinText -notmatch '(?m)^SampleGame\.exe\r?$' -or $genPinText -notmatch '(?m)^!SampleLauncher\.exe\r?$') {
+        throw "Unexpected generated pinned_games.txt:`n$genPinText"
+    }
+    Write-Host 'Passed single config parsing, common folder discovery and auto-generation'
+
     $env:PSExecutionPolicyPreference = 'Restricted'
     Set-Content -LiteralPath $config -Value '@auto','Known.exe','D:\Custom\*\Game*.exe','!Ignore*.exe'
     $cases = @{
@@ -128,7 +170,7 @@ public class Sleeper {
         'D:\Custom\Game\Game64.exe' = 'pin:'
     }
     foreach ($image in $cases.Keys) {
-        $result = & $cmd check $image -ConfigFile $config
+        $result = & $cmd check $image -ConfigFile $config -GeneratedDir $singleGen
         if ($LASTEXITCODE -or $result -notlike ($cases[$image] + '*')) { throw "Bad match: $image $result" }
     }
     $ErrorActionPreference = 'Continue'
@@ -136,14 +178,19 @@ public class Sleeper {
     $ErrorActionPreference = 'Stop'
     if (!$LASTEXITCODE) { throw 'Missing argument succeeded' }
     Set-Content -LiteralPath $config -Value 'gtav','!gtave'
-    $gtavCheck = & $cmd check gtav -ConfigFile $config
+    $gtavCheck = & $cmd check gtav -ConfigFile $config -GeneratedDir $singleGen
     if ($LASTEXITCODE -or $gtavCheck -notlike 'pin: GTA5.exe -- * (alias: gtav)') { throw "Bad gtav alias check: $gtavCheck" }
-    $gtaveCheck = & $cmd check GTAVE -ConfigFile $config
+    $gtaveCheck = & $cmd check GTAVE -ConfigFile $config -GeneratedDir $singleGen
     if ($LASTEXITCODE -or $gtaveCheck -notlike 'skip: !GTA5_Enhanced.exe -- * (alias: gtave)') { throw "Bad gtave alias exclusion: $gtaveCheck" }
+    Set-Content -LiteralPath $config -Value 'sample = SampleGame.exe','!ignored = SampleLauncher.exe'
+    $inlineCheck = & $cmd check sample -ConfigFile $config -GeneratedDir $singleGen
+    if ($LASTEXITCODE -or $inlineCheck -notlike 'pin: SampleGame.exe -- * (alias: sample)') { throw "Bad inline alias check: $inlineCheck" }
+    $inlineExcl = & $cmd check ignored -ConfigFile $config -GeneratedDir $singleGen
+    if ($LASTEXITCODE -or $inlineExcl -notlike 'skip: !SampleLauncher.exe -- * (alias: ignored)') { throw "Bad inline alias exclusion: $inlineExcl" }
     Write-Host 'Passed matching, alias expansion and error propagation'
     Set-Content -LiteralPath $config -Value $game
+    $argsLine = '/d /c ""{0}" watch -ConfigFile "{1}" -GeneratedDir "{2}" -PinTimeoutSec 2 -RunSeconds 12"' -f $cmd, $config, $singleGen
     $old = Start-Sleeper $game
-    $argsLine = '/d /c ""{0}" watch -ConfigFile "{1}" -PinTimeoutSec 2 -RunSeconds 12"' -f $cmd, $config
     $watcher = Start-Process -FilePath $env:ComSpec -ArgumentList $argsLine -WindowStyle Hidden -PassThru
     Wait-Log 'watcher started'
     $request = Join-Path $root 'start-child'

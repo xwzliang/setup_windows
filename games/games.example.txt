@@ -1,0 +1,28 @@
+# Copy this file to games.txt in the same folder and edit it.
+# games.txt and the generated\ folder are ignored by git.
+#
+# One game per line: alias = exe
+#   exe can be a full path or just a filename in common game folders
+#   (drive-root Games, Steam, Epic, GOG, XboxGames, EA, Origin, Ubisoft).
+#   Folder paths and folder names are also accepted.
+#
+# @auto enables automatic startup-pinning for common game folders.
+# Comment it out to pin only the games listed here.
+# Prefix an alias with ! to exclude it from automatic pinning.
+# Bare patterns (without =) are also allowed for wildcard pin/exclude rules.
+#
+# Changes regenerate games\generated\program_aliases.json and
+# games\generated\pinned_games.txt automatically when game.cmd runs
+# (or force a refresh with: game.cmd sync).
+#
+# Examples:
+#   gtav = GTA5.exe
+#   gtave = GTA5_Enhanced.exe
+#   elden = D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe
+#   hades = Hades
+#   !mytool = C:\Games\My Tools\Tool.exe
+#   !D:\Games\My Tools\*
+
+@auto
+gtav = GTA5.exe
+gtave = GTA5_Enhanced.exe
