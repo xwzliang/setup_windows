@@ -7,7 +7,7 @@ if (!(Test-Path -LiteralPath (Join-Path $dotfiles '.git'))) {
     if ($LASTEXITCODE) { throw "Could not clone dotfiles into $dotfiles" }
 }
 
-$installer = Join-Path $dotfiles 'install.ps1'
+$installer = Join-Path $dotfiles 'install.cmd'
 if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Missing $installer" }
 $origin = git.exe -C $dotfiles remote get-url origin
 if ($LASTEXITCODE -or $origin -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)xwzliang/dotfiles(\.git)?/?$') {
@@ -15,7 +15,9 @@ if ($LASTEXITCODE -or $origin -notmatch '^(https://github\.com/|git@github\.com:
 }
 
 & $installer -HomeDirectory $HomeDirectory
+if ($LASTEXITCODE) { throw "Dotfiles installer failed (exit code $LASTEXITCODE)" }
 $status = & $installer status -HomeDirectory $HomeDirectory
+if ($LASTEXITCODE) { throw "Dotfiles status check failed (exit code $LASTEXITCODE)" }
 foreach ($relative in '.codex\AGENTS.md', '.gitconfig') {
     $target = Join-Path $HomeDirectory $relative
     if ($status -notcontains "[OK] $target") { throw "Verification failed for $target" }

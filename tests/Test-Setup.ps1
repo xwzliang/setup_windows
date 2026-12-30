@@ -391,13 +391,16 @@ if "%~1"=="install" mkdir "%SCOOP%\apps\%app%\current"
 exit /b 0
 '@ | Set-Content -Encoding Ascii "$bin\scoop.cmd"
     @'
-param($Command, $HomeDirectory)
-if ($Command -eq 'status') {
-    "[OK] $HomeDirectory\.codex\AGENTS.md"
-    "[OK] $HomeDirectory\.gitconfig"
-}
-else { 'dotfiles' | Add-Content $env:Calls }
-'@ | Set-Content -Encoding Ascii "$dotfiles\install.ps1"
+@echo off
+setlocal
+if /i "%~1"=="status" (
+    echo [OK] %~3\.codex\AGENTS.md
+    echo [OK] %~3\.gitconfig
+) else (
+    >>"%Calls%" echo dotfiles
+)
+exit /b 0
+'@ | Set-Content -Encoding Ascii "$dotfiles\install.cmd"
 
     Test-HostnameApply
     Test-OpenSSHApply

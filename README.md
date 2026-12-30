@@ -264,13 +264,13 @@ before each start) and a watcher that keeps the game window centred on the
 primary monitor. Findings, diagnosis and test results are in
 [docs/gta-v-enhanced-startup-hang.md](docs/gta-v-enhanced-startup-hang.md).
 
-## Agent instructions
+## Agent instructions and Git config
 
 `.\install_dotfiles.cmd` clones [xwzliang/dotfiles](https://github.com/xwzliang/dotfiles)
 into `~/git/dotfiles` if missing and reuses an existing checkout without
-pulling changes. It runs the repository's `install.ps1` for all supported
-agents, then checks that `~/.codex/AGENTS.md` matches the shared and
-Codex-specific instructions.
+pulling changes. It runs the repository's `install.cmd` for all supported
+agents and `~/.gitconfig`, then checks that `~/.codex/AGENTS.md` and
+`~/.gitconfig` match the repository sources.
 
 ## PowerShell execution policy
 
