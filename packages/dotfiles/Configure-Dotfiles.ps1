@@ -16,6 +16,8 @@ if ($LASTEXITCODE -or $origin -notmatch '^(https://github\.com/|git@github\.com:
 
 & $installer -HomeDirectory $HomeDirectory
 $status = & $installer status -HomeDirectory $HomeDirectory
-$target = Join-Path $HomeDirectory '.codex\AGENTS.md'
-if ($status -notcontains "[OK] $target") { throw "Verification failed for $target" }
-Write-Output "Verified $target"
+foreach ($relative in '.codex\AGENTS.md', '.gitconfig') {
+    $target = Join-Path $HomeDirectory $relative
+    if ($status -notcontains "[OK] $target") { throw "Verification failed for $target" }
+    Write-Output "Verified $target"
+}

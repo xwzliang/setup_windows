@@ -66,8 +66,8 @@ in Scoop and in standard installation folders. If AutoHotkey is missing,
 setup installs it and any required Scoop, Git and Extras dependencies.
 
 For the full workstation, run `.\setup_windows.cmd`. It offers the same
-choice before installing desktop apps, global agent instructions and
-keyboard shortcuts. Pass a layout name for unattended setup, for example
+choice before installing desktop apps, global agent instructions,
+`~/.gitconfig`, and keyboard shortcuts. Pass a layout name for unattended setup, for example
 `.\setup_windows.cmd alt`. With closed input, setup uses `win`.
 
 ## Rename this PC
@@ -147,7 +147,7 @@ The commands in the table apply changes immediately.
 | `.\scoop_install.cmd` | Install Scoop, Git, and the configured apps. |
 | `.\scoop_install.cmd emacs` | Install one app immediately. Replace `emacs` with any package name above. |
 | `.\scoop_install.cmd keyboard` | Install AutoHotkey and its dependencies without changing keyboard shortcuts. |
-| `.\install_dotfiles.cmd` | Install and verify global agent instructions. Requires Git. |
+| `.\install_dotfiles.cmd` | Install and verify global agent instructions and `~/.gitconfig`. Requires Git. |
 | `.\enable_wsl.cmd` | Enable the optional WSL feature from an administrator terminal. Restart if prompted. |
 | `.\game.cmd gtav` | Start a game by alias (default action is `start`; also works for `gtave` or any alias you add). |
 | `.\game.cmd list` | List configured game aliases, resolved paths, and whether they are found. |

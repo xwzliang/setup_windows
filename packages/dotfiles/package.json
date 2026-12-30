@@ -1,5 +1,5 @@
 {
-  "description": "Install and verify global agent instructions.",
+  "description": "Install and verify global agent instructions and ~/.gitconfig.",
   "aliases": ["install_dotfiles.cmd", "AGENTS.md", "Codex", "xwzliang/dotfiles"],
   "examples": ["setup.cmd setup dotfiles", "setup.cmd configure dotfiles -HomeDirectory C:\\Users\\me"],
   "includes": ["git"],

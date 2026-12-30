@@ -392,7 +392,10 @@ exit /b 0
 '@ | Set-Content -Encoding Ascii "$bin\scoop.cmd"
     @'
 param($Command, $HomeDirectory)
-if ($Command -eq 'status') { "[OK] $HomeDirectory\.codex\AGENTS.md" }
+if ($Command -eq 'status') {
+    "[OK] $HomeDirectory\.codex\AGENTS.md"
+    "[OK] $HomeDirectory\.gitconfig"
+}
 else { 'dotfiles' | Add-Content $env:Calls }
 '@ | Set-Content -Encoding Ascii "$dotfiles\install.ps1"
 
