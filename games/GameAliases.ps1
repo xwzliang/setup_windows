@@ -10,6 +10,9 @@
 #   MyGame.exe / D:\Lib\*\*.exe        unnamed startup-pin rule
 #   !SomeGame.exe / !D:\Tools\*        unnamed startup-pin exclusion
 #
+# Exes in $script:PinBlockedImages (Sekiro) are never pinned, even when listed
+# explicitly or matched by @auto.
+#
 # Auto-generated outputs (gitignored) under games\generated\:
 #   program_aliases.json               resolved alias profiles
 #   pinned_games.txt                   startup-pin watcher rules
@@ -17,6 +20,24 @@
 $script:HelperPattern = '^(steam|steamservice|steamwebhelper|GalaxyClient|EADesktop|UbisoftConnect|cmd|powershell|pwsh|conhost|wscript|cscript)\.exe$|' +
     'launcher|bootstrap|crash(Handler|Report|Pad|Sender)|reporter|helper|webview|updater|patcher|anticheat|battleye|unins|redist|prereq|setup|install|overlay|benchmark|dedicatedserver|_BE\.exe$|^start_protected_game'
 $script:SkipDirPattern = '\\(Steamworks Shared|Steam Controller Configs|_?CommonRedist|Redist|Prereqs?|EasyAntiCheat[^\\]*|BattlEye|Engine\\Extras|Epic Games\\Launcher|Epic Online Services|Support|Tools|__?Installer|Installers?)(\\|$)'
+
+# Games whose startup breaks when the startup-pin watcher forces them onto one
+# CPU. Sekiro's GXBS task system starts with a reduced worker pool under the
+# pin and crashes at the end of the opening movie (0xc0000005 at
+# sekiro.exe+0x1e68c6). They are skipped even when games.txt lists them
+# explicitly. See docs/sekiro-startup-pin-crash.md.
+$script:PinBlockedImages = @('sekiro.exe')
+
+function Test-StartupPinBlocked {
+    param([Parameter(Mandatory)][string]$ImagePath)
+    if (-not $ImagePath) { return $false }
+    $name = [IO.Path]::GetFileName($ImagePath.Replace('/', '\'))
+    if ($name -notlike '*.exe') { $name = "$name.exe" }
+    foreach ($blocked in $script:PinBlockedImages) {
+        if ($name -ieq $blocked) { return $true }
+    }
+    return $false
+}
 
 # Optional built-in metadata for known games so games.txt only needs alias = exe.
 $script:KnownGameDefaults = @{

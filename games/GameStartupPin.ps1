@@ -112,6 +112,7 @@ function Read-Rules([switch]$AllowMissingDefault) {
 function Get-GameRule($rules, [string]$image) {
     $image = $image.Replace('/', '\')
     $name = [IO.Path]::GetFileName($image)
+    if (Test-StartupPinBlocked $name) { return 'skip: startup pin breaks this game' }
     foreach ($pattern in $rules.Exclude) {
         if ($name -like $pattern -or $image -like $pattern) { return "skip: !$pattern" }
     }
@@ -203,6 +204,7 @@ function Invoke-Status {
         Write-Host "Automatic game folders: $($rules.Auto)"
         foreach ($p in $rules.Include) { Write-Host "  $p" }
         foreach ($p in $rules.Exclude) { Write-Host "  !$p" }
+        if ($script:PinBlockedImages.Count) { Write-Host ("  never pinned: " + ($script:PinBlockedImages -join ', ')) }
     }
     if (Test-Path -LiteralPath $AutostartPath) { Write-Host "Autostart: $AutostartPath" }
     else { Write-Host 'Autostart: not installed' }

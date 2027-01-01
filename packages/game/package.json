@@ -2,7 +2,7 @@
   "description": "Launch games, center windows and manage the CPU startup-pin watcher.",
   "run": "game.cmd",
   "arguments": true,
-  "keywords": ["games", "games.txt", "games.example.txt", "generated", "program_aliases", "pinned_games", "sync", "launch", "stop", "close", "kill", "exit", "aliases", "gtav", "gtave", "Grand Theft Auto V", "affinity", "centering", "autostart", "desktop launcher"],
+  "keywords": ["games", "games.txt", "games.example.txt", "generated", "program_aliases", "pinned_games", "sync", "launch", "stop", "close", "kill", "exit", "aliases", "gtav", "gtave", "sekiro", "Grand Theft Auto V", "affinity", "centering", "autostart", "desktop launcher", "never pin", "startup pin exclusion", "startup pin crash"],
   "sources": [
     "games/Setup-Game.ps1",
     "games/Launch-Game.ps1",
@@ -23,6 +23,8 @@
     "setup.cmd run game status gtav",
     "setup.cmd run game remove gtav",
     "setup.cmd run game check gtav",
+    "setup.cmd run game check sekiro",
+    "setup.cmd run game status sekiro",
     "setup.cmd run game pin install",
     "setup.cmd run game pin status",
     "setup.cmd run game pin remove",

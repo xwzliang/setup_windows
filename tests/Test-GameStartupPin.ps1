@@ -168,6 +168,7 @@ public class Sleeper {
         'C:\Office\Editor.exe' = 'skip:'
         'C:\Other\Known.exe' = 'pin:'
         'D:\Custom\Game\Game64.exe' = 'pin:'
+        'C:\Games\Sekiro Shadows Die Twice\sekiro.exe' = 'skip:'
     }
     foreach ($image in $cases.Keys) {
         $result = & $cmd check $image -ConfigFile $config -GeneratedDir $singleGen
@@ -187,7 +188,14 @@ public class Sleeper {
     if ($LASTEXITCODE -or $inlineCheck -notlike 'pin: SampleGame.exe -- * (alias: sample)') { throw "Bad inline alias check: $inlineCheck" }
     $inlineExcl = & $cmd check ignored -ConfigFile $config -GeneratedDir $singleGen
     if ($LASTEXITCODE -or $inlineExcl -notlike 'skip: !SampleLauncher.exe -- * (alias: ignored)') { throw "Bad inline alias exclusion: $inlineExcl" }
-    Write-Host 'Passed matching, alias expansion and error propagation'
+    # Games broken by the startup pin stay skipped even when listed explicitly.
+    Set-Content -LiteralPath $config -Value 'sekiro.exe'
+    $blockedCheck = & $cmd check 'C:\Games\Sekiro Shadows Die Twice\sekiro.exe' -ConfigFile $config -GeneratedDir $singleGen
+    if ($LASTEXITCODE -or $blockedCheck -notlike 'skip: startup pin breaks this game -- *sekiro.exe') { throw "Bad startup-pin block check: $blockedCheck" }
+    if (-not (Test-StartupPinBlocked 'sekiro') -or -not (Test-StartupPinBlocked 'C:\Games\Sekiro Shadows Die Twice\SEKIRO.EXE') -or (Test-StartupPinBlocked 'SampleGame.exe')) {
+        throw 'Bad startup-pin block list'
+    }
+    Write-Host 'Passed matching, alias expansion, startup-pin block list and error propagation'
     Set-Content -LiteralPath $config -Value $game
     $argsLine = '/d /c ""{0}" watch -ConfigFile "{1}" -GeneratedDir "{2}" -PinTimeoutSec 2 -RunSeconds 12"' -f $cmd, $config, $singleGen
     $old = Start-Sleeper $game

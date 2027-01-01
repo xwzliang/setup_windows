@@ -261,6 +261,13 @@ files and apply to new launches within about one second. Exclusions such as
 automatic detection. Comment out `@auto` to use only explicit rules. Use
 `check` to preview a path and `status` to see recent activity.
 
+Some games break under the pin instead of being fixed by it: `sekiro.exe` is
+built into a never-pin list (`games/GameAliases.ps1`) because pinning its
+startup makes it crash at the end of the opening movie. The list wins
+over `games.txt`, the launcher's backup pin and `@auto`; `game.cmd check sekiro`
+and `game.cmd status sekiro` show the skip. See
+[docs/sekiro-startup-pin-crash.md](docs/sekiro-startup-pin-crash.md).
+
 Folder matching is a heuristic. Some games start more slowly on one CPU or
 hang before the watcher sees them. The watcher checks new process IDs about
 every 40 ms and cannot change protected or elevated processes it cannot open.

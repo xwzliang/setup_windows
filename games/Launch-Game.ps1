@@ -185,6 +185,10 @@ $pinDeadline = (Get-Date).AddSeconds(30)
 while (!$managed -and (Get-Date) -lt $pinDeadline) {
     $g = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($g) {
+        if (Test-StartupPinBlocked $ProcessName) {
+            Log "backup pin skipped for $ProcessName (startup pin breaks this game)"
+            break
+        }
         try {
             $original = $g.ProcessorAffinity
             $bits = $original.ToInt64()

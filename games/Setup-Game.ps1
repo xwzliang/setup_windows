@@ -411,7 +411,9 @@ function Stop-CenterWatcher {
 }
 
 function Get-PinnedRuleState {
-    if (-not $PinnedGame -or -not (Test-Path -LiteralPath $PinnedFile -PathType Leaf)) { return 'none' }
+    if (-not $PinnedGame) { return 'none' }
+    if (Test-StartupPinBlocked $PinnedGame) { return 'blocked' }
+    if (-not (Test-Path -LiteralPath $PinnedFile -PathType Leaf)) { return 'none' }
     $lines = @(Get-Content -LiteralPath $PinnedFile -ErrorAction SilentlyContinue |
         ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -and -not $_.StartsWith('#') })
     $exeLower = $PinnedGame.ToLowerInvariant()
@@ -506,6 +508,7 @@ function Invoke-Status {
     switch (Get-PinnedRuleState) {
         'included' { Write-Host "Startup pin: $PinnedGame ($GameKey) is pinned (from $ConfigFile)" }
         'excluded' { Write-Host "Startup pin: $PinnedGame ($GameKey) is excluded (! prefix in $ConfigFile)" }
+        'blocked'  { Write-Host "Startup pin: $PinnedGame ($GameKey) is skipped (startup pin breaks this game)" }
         default    {
             if ($PinnedGame) { Write-Host "Startup pin: $PinnedGame ($GameKey) is covered only by @auto if in a recognized game folder" }
             else { Write-Host "Startup pin: executable not detected yet for $GameKey" }
