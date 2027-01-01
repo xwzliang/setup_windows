@@ -14,6 +14,9 @@ pinned_games.txt) are refreshed automatically when game.cmd runs.
 
 Actions:
   start / launch  snapshots state (when configured) and launches via Launch-Game.ps1
+  stop / close    closes the running game gracefully, then force-stops if still open
+                  (omit alias to close the sole running configured game)
+  kill            force-stops the running game immediately
   list            lists configured aliases, resolved paths, and whether found
   sync            regenerates games\generated\ from games\games.txt
   check           previews the startup-pin matching rule (forwards to GameStartupPin.ps1)
@@ -33,6 +36,8 @@ param(
     [string]$GameDir,
     [string]$Game,
     [string]$PinnedGame,
+    [string]$ConfigFile,
+    [string]$GeneratedDir,
     [ValidateSet('install', 'start')]
     [string]$DefaultAction = 'install'
 )
@@ -44,9 +49,9 @@ $Here         = $PSScriptRoot
 $CenterScript = Join-Path $Here 'Center-Game.ps1'
 $LaunchScript = Join-Path $Here 'Launch-Game.ps1'
 $PinScript    = Join-Path $Here 'GameStartupPin.ps1'
-$ConfigFile   = Get-GamesConfigFile
+if (-not $ConfigFile) { $ConfigFile = Get-GamesConfigFile }
 $ExampleFile  = Get-GamesExampleFile
-$GeneratedDir = Get-GeneratedGamesDir
+if (-not $GeneratedDir) { $GeneratedDir = Get-GeneratedGamesDir }
 $AliasFile    = Get-ProgramAliasFile -GeneratedDir $GeneratedDir
 $PinnedFile   = Get-PinnedGamesFile -GeneratedDir $GeneratedDir
 
@@ -111,14 +116,14 @@ if ($ActionKey -eq 'sync') {
 
 $null = Sync-GameConfig -ConfigFile $ConfigFile -GeneratedDir $GeneratedDir
 $Aliases = Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync
-$ValidActions = @('install', 'remove', 'status', 'start', 'launch', 'list', 'check', 'pin', 'sync')
+$ValidActions = @('install', 'remove', 'status', 'start', 'launch', 'stop', 'close', 'kill', 'list', 'check', 'pin', 'sync')
 $AliasList = ($Aliases.Keys | Sort-Object) -join ', '
 $CustomGameDir = $false
 
 if (-not $Action -and -not $Game) {
     if ($DefaultAction -eq 'start') {
         Write-Host 'Usage: game.cmd <alias> [gameDir]'
-        Write-Host '       game.cmd <list|sync|check|pin|install|status|remove|start> [arg] [gameDir]'
+        Write-Host '       game.cmd <list|sync|check|pin|install|status|remove|start|stop|close|kill> [arg] [gameDir]'
         if (Test-Path -LiteralPath $ConfigFile -PathType Leaf) {
             Write-Host "Aliases ($ConfigFile):"
         }
@@ -140,10 +145,47 @@ if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
     exit 1
 }
 
+function Get-AliasProcesses($profile) {
+    $names = @($profile.processName, $profile.launcherProcess) |
+        Where-Object { $_ } |
+        Select-Object -Unique
+    if (-not $names.Count) { return @() }
+    $seen = @{}
+    $procs = [Collections.Generic.List[Diagnostics.Process]]::new()
+    foreach ($n in $names) {
+        foreach ($p in @(Get-Process -Name $n -ErrorAction SilentlyContinue)) {
+            if (-not $seen.ContainsKey($p.Id)) {
+                $seen[$p.Id] = $true
+                [void]$procs.Add($p)
+            }
+        }
+    }
+    return @($procs)
+}
+
 if ($Game) {
     $GameKey = $Game.Trim().ToLowerInvariant()
+} elseif ($ActionKey -in 'stop', 'close', 'kill' -and -not $Target) {
+    $runningAliases = @()
+    foreach ($k in ($Aliases.Keys | Sort-Object)) {
+        if (@(Get-AliasProcesses $Aliases[$k]).Count -gt 0) {
+            $runningAliases += $k
+        }
+    }
+    if ($runningAliases.Count -eq 0) {
+        Write-Host 'No configured games are currently running.'
+        exit 0
+    }
+    if ($runningAliases.Count -gt 1) {
+        Write-Host "Multiple configured games are running: $($runningAliases -join ', ')"
+        Write-Host "Specify which one to close: game.cmd $ActionKey <alias>"
+        exit 1
+    }
+    $GameKey = $runningAliases[0]
 } elseif ($ActionKey -in $ValidActions) {
-    if ($Aliases.ContainsKey('gtave')) { $GameKey = 'gtave' }
+    if ($Target -and $Aliases.ContainsKey($Target.Trim().ToLowerInvariant())) {
+        $GameKey = $Target.Trim().ToLowerInvariant()
+    } elseif ($Aliases.ContainsKey('gtave')) { $GameKey = 'gtave' }
     elseif ($Aliases.Count -eq 1) { $GameKey = @($Aliases.Keys)[0] }
     else { throw "Specify a game alias. Valid aliases: $AliasList." }
 } elseif ($Aliases.ContainsKey($ActionKey)) {
@@ -357,10 +399,113 @@ function Invoke-Start {
     return $LASTEXITCODE
 }
 
+function Test-AccessDeniedError($errRecord) {
+    if (-not $errRecord -or -not $errRecord.Exception) { return $false }
+    $ex = $errRecord.Exception
+    while ($ex) {
+        if ($ex -is [ComponentModel.Win32Exception] -and $ex.NativeErrorCode -eq 5) { return $true }
+        if ($ex.Message -match '(?i)access is denied') { return $true }
+        $ex = $ex.InnerException
+    }
+    return $false
+}
+
+function Invoke-Stop([switch]$Force) {
+    $procs = @(Get-AliasProcesses $Profile)
+    if (-not $procs.Count) {
+        Write-Host "$DisplayName ($GameKey) is not running."
+        return 0
+    }
+
+    $targetIds = @($procs | ForEach-Object { $_.Id })
+    $remaining = @($procs)
+    $denied = [Collections.Generic.List[int]]::new()
+
+    if (-not $Force) {
+        foreach ($p in $remaining) {
+            try {
+                if ($p.MainWindowHandle -ne 0) {
+                    $null = $p.CloseMainWindow()
+                }
+            } catch {
+                if (Test-AccessDeniedError $_) { [void]$denied.Add($p.Id) }
+            }
+        }
+        $deadline = (Get-Date).AddSeconds(3)
+        while ((Get-Date) -lt $deadline) {
+            $still = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
+            if (-not $still.Count) {
+                Write-Host "Closed $DisplayName ($GameKey) (pid $($targetIds -join ', '))."
+                return 0
+            }
+            Start-Sleep -Milliseconds 200
+        }
+        $remaining = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
+    }
+
+    $needElevation = [Collections.Generic.List[int]]::new()
+    foreach ($p in $remaining) {
+        try {
+            Stop-Process -Id $p.Id -Force -ErrorAction Stop
+        } catch {
+            if (Test-AccessDeniedError $_) {
+                [void]$needElevation.Add($p.Id)
+            } else {
+                $stillUp = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+                if ($stillUp) {
+                    Write-Host "Failed to stop $DisplayName ($GameKey) pid $($p.Id): $($_.Exception.Message)"
+                    return 1
+                }
+            }
+        }
+    }
+
+    foreach ($id in $denied) {
+        if (-not $needElevation.Contains($id) -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+            [void]$needElevation.Add($id)
+        }
+    }
+
+    if ($needElevation.Count -gt 0) {
+        $idList = ($needElevation | Select-Object -Unique) -join ','
+        Write-Host "$DisplayName ($GameKey) (pid $idList) is running elevated; requesting administrator approval to close it."
+        $cmd = "Stop-Process -Id $idList -Force -ErrorAction SilentlyContinue"
+        try {
+            $elev = Start-Process -FilePath "$PSHOME\powershell.exe" `
+                -ArgumentList "-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -Command `"$cmd`"" `
+                -WorkingDirectory $PSHOME -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+            if ($elev.ExitCode -ne 0) {
+                Write-Host "Elevated stop failed (exit $($elev.ExitCode))."
+                return 1
+            }
+        } catch [ComponentModel.Win32Exception] {
+            if ($_.Exception.NativeErrorCode -eq 1223) {
+                Write-Host 'Administrator approval was canceled.'
+                return 1
+            }
+            throw
+        }
+    }
+
+    Start-Sleep -Milliseconds 300
+    $left = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
+    if ($left.Count -gt 0) {
+        Write-Host "Could not close $DisplayName ($GameKey); still running pid(s): $(($left.Id) -join ', ')."
+        return 1
+    }
+
+    $verb = if ($Force) { 'Force-stopped' } else { 'Closed' }
+    Write-Host "$verb $DisplayName ($GameKey) (pid $($targetIds -join ', '))."
+    return 0
+}
+
 switch ($ActionKey) {
     'install' { exit (Invoke-Install) }
     'remove'  { exit (Invoke-Remove) }
     'status'  { exit (Invoke-Status) }
     'start'   { exit (Invoke-Start) }
     'launch'  { exit (Invoke-Start) }
+    'stop'    { exit (Invoke-Stop) }
+    'close'   { exit (Invoke-Stop) }
+    'kill'    { exit (Invoke-Stop -Force) }
 }

@@ -64,6 +64,9 @@ function Test-Catalog {
         'games.example.txt' = 'game'
         'games.txt' = 'game'
         'sync' = 'game'
+        'stop' = 'game'
+        'close' = 'game'
+        'kill' = 'game'
         'ssh-copy-id' = 'openssh'
         'authorized_keys' = 'openssh'
         'mDNS' = 'openssh'
@@ -81,6 +84,8 @@ function Test-Catalog {
     Assert-Setup ($preview -match 'Preview only.*enable_wsl.cmd') 'Missing WSL preview'
     $preview = Invoke-Entry setup @('run', 'game', 'pin', 'status')
     Assert-Setup ($preview -match 'Preview only.*game.cmd pin status') 'Missing game preview'
+    $preview = Invoke-Entry setup @('run', 'game', 'stop', 'sekiro')
+    Assert-Setup ($preview -match 'Preview only.*game.cmd stop sekiro') 'Missing game stop preview'
     $null = Invoke-Entry setup @('run', 'keyboard') -ExpectFailure
     $null = Invoke-Entry setup @('run', 'game', 'pin', 'invalid', '-Apply') -ExpectFailure
     $path = 'C:\Games\Setup Test\Example.exe'

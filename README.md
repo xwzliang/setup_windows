@@ -227,6 +227,14 @@ explicitly with `.\game.cmd sync` (`.\setup.cmd run game sync -Apply`). For
 folder entries, the launcher automatically skips installers, crash handlers,
 and helper executables when picking the game `.exe`.
 
+To close a running game (for example if the Windows key is unresponsive or a
+display mode is broken), run `.\game.cmd stop <alias>` or
+`.\game.cmd close <alias>` (`.\setup.cmd run game stop <alias> -Apply`).
+`stop`/`close` asks the game window to close cleanly first and force-stops it
+after 3 seconds if it is still running; `.\game.cmd kill <alias>` force-stops
+immediately. Omitting the alias closes the sole running configured game. If the
+game is running elevated, `stop` requests administrator approval via UAC.
+
 ## Games that hang during startup
 
 Run `.\game.cmd pin` once to watch games launched from any shortcut or store

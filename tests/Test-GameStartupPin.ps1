@@ -230,6 +230,30 @@ public class Sleeper {
     Assert-Affinity $last $mask
     Wait-Log 'watcher stopping'
     Write-Host 'Passed live reload and shutdown restoration'
+
+    # Test game.cmd stop/close/kill on a temporary sleeper process using a temp config.
+    $tokens = $null; $errors = $null
+    foreach ($s in 'Setup-Game.ps1', 'Center-Game.ps1') {
+        $p = Join-Path (Split-Path $cmd -Parent) "games\$s"
+        $null = [Management.Automation.Language.Parser]::ParseFile($p, [ref]$tokens, [ref]$errors)
+        if ($errors.Count) { throw "Syntax error in ${s}: $errors" }
+    }
+    $stopTestCfg = Join-Path $root 'stop_games.txt'
+    $stopTestGen = Join-Path $root 'stop_gen'
+    Set-Content -LiteralPath $stopTestCfg -Value @("sleeper = $game") -Encoding UTF8
+    $stopSleeper = Start-Sleeper $game
+    $stopOut = & $cmd kill sleeper -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen
+    if ($LASTEXITCODE -ne 0 -or $stopOut -notmatch 'Force-stopped') { throw "game.cmd kill sleeper failed ($LASTEXITCODE): $stopOut" }
+    if (-not $stopSleeper.WaitForExit(3000)) { throw 'Sleeper did not exit after kill' }
+    $stopSleeper2 = Start-Sleeper $game
+    $stopNoAlias = & $cmd stop -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen
+    if ($LASTEXITCODE -ne 0 -or $stopNoAlias -notmatch 'Closed') { throw "game.cmd stop (auto-detect) failed ($LASTEXITCODE): $stopNoAlias" }
+    if (-not $stopSleeper2.WaitForExit(5000)) { throw 'Sleeper did not exit after stop' }
+    $stopAgain = & $cmd stop sleeper -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen
+    if ($LASTEXITCODE -ne 0 -or $stopAgain -notmatch 'not running') { throw "game.cmd stop sleeper (not running) failed ($LASTEXITCODE): $stopAgain" }
+    $stopNone = & $cmd close -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen
+    if ($LASTEXITCODE -ne 0 -or $stopNone -notmatch 'No configured games') { throw "game.cmd close (none running) failed ($LASTEXITCODE): $stopNone" }
+    Write-Host 'Passed game.cmd stop/close/kill checks'
 } catch {
     if (Test-Path $log) { Get-Content $log | Write-Host }
     throw
