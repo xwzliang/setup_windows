@@ -64,7 +64,7 @@ public static class GameWin
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
-    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
     [DllImport("user32.dll")] public static extern bool GetMonitorInfoW(IntPtr hMon, ref MONITORINFO mi);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
@@ -122,6 +122,8 @@ function Get-GameWindows {
     return $result
 }
 
+$script:LoggedFailures = @{}
+
 function Center-GameWindows {
     $mon = Get-PrimaryMonitorRect
     $monW = $mon.Right - $mon.Left
@@ -133,13 +135,24 @@ function Center-GameWindows {
         $w = $r.Right - $r.Left
         $hh = $r.Bottom - $r.Top
         if ($w -le 0 -or $hh -le 0) { continue }
-        $x = $mon.Left + [int][Math]::Floor(($monW - $w) / 2)
-        $y = $mon.Top + [int][Math]::Floor(($monH - $hh) / 2)
+        # Never push an oversized window to negative coordinates where edges are hidden.
+        $x = if ($w -gt $monW) { $mon.Left } else { $mon.Left + [int][Math]::Floor(($monW - $w) / 2) }
+        $y = if ($hh -gt $monH) { $mon.Top } else { $mon.Top + [int][Math]::Floor(($monH - $hh) / 2) }
         if ($r.Left -ne $x -or $r.Top -ne $y) {
             $flags = 0x0004 -bor 0x0010   # SWP_NOZORDER | SWP_NOACTIVATE
             $ok = [GameWin]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, $flags)
-            Log ("moved hwnd={0} from ({1},{2}) size {3}x{4} -> ({5},{6}) ok={7}" -f $h, $r.Left, $r.Top, $w, $hh, $x, $y, $ok)
-            $moved++
+            if ($ok) {
+                Log ("moved hwnd={0} from ({1},{2}) size {3}x{4} -> ({5},{6}) ok=True" -f $h, $r.Left, $r.Top, $w, $hh, $x, $y)
+                $moved++
+            } else {
+                $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                $failKey = "$h`:$err"
+                if (-not $script:LoggedFailures.ContainsKey($failKey)) {
+                    $script:LoggedFailures[$failKey] = $true
+                    $hint = if ($err -eq 5) { ' (access denied; game may be running elevated)' } else { '' }
+                    Log ("moved hwnd={0} from ({1},{2}) size {3}x{4} -> ({5},{6}) ok=False err={7}{8}" -f $h, $r.Left, $r.Top, $w, $hh, $x, $y, $err, $hint)
+                }
+            }
         }
     }
     return $moved
