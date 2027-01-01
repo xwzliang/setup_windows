@@ -214,12 +214,16 @@ just a filename in common game folders, a folder name, or a full path to an
 `.exe` or folder:
 
 ```ini
-@auto
-gtav = GTA5.exe
-gtave = GTA5_Enhanced.exe
++gtav = GTA5.exe
++gtave = GTA5_Enhanced.exe
+sekiro = sekiro.exe
 elden = D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe
 # !mytool = C:\Games\My Tools\Tool.exe
 ```
+
+Plain `alias = exe` entries are for launching/stopping only and are **not**
+CPU-pinned during startup. Prefix with `+` (such as `+gtav` and `+gtave`) to
+opt in to the startup-pin workaround only for games that hang on startup.
 
 `games/generated/program_aliases.json` and `games/generated/pinned_games.txt`
 (also ignored by git) are generated automatically whenever `game.cmd` runs, or
@@ -247,8 +251,12 @@ It restores the original CPU allocation after the game window appears and
 loading settles, on timeout, or when you stop or reinstall the watcher.
 It leaves already-running games alone.
 
-The default `@auto` rule covers `C:\Games`, `C:\games` and the equivalent
-folder on any drive, including subfolders. It also recognizes Steam
+The startup-pin watcher is **opt-in** by default so games that size their
+worker pools from the visible CPU count at startup (like Sekiro or other
+multi-threaded engines) are never silently pinned or broken. Only entries
+prefixed with `+` in `games/games.txt` (or bare exe/path patterns) are pinned.
+If you explicitly add `@auto`, it covers `C:\Games`, `C:\games` and the
+equivalent folder on any drive, including subfolders, plus Steam
 (`steamapps\common`, including network libraries), Epic Games, GOG Games,
 XboxGames, EA Games, Origin Games and Ubisoft Game Launcher game folders.
 Common launchers, installers, crash reporters and anti-cheat helpers are
@@ -258,14 +266,14 @@ scan or shortcut changes.
 Edit `games/games.txt` to adjust the rules. Changes regenerate the derived
 files and apply to new launches within about one second. Exclusions such as
 `!alias = Game.exe` or `!Example.exe` take priority over explicit rules, then
-automatic detection. Comment out `@auto` to use only explicit rules. Use
-`check` to preview a path and `status` to see recent activity.
+optional `@auto`. Use `check` to preview a path and `status` to see recent
+activity.
 
-Some games break under the pin instead of being fixed by it: `sekiro.exe` is
-built into a never-pin list (`games/GameAliases.ps1`) because pinning its
-startup makes it crash at the end of the opening movie. The list wins
-over `games.txt`, the launcher's backup pin and `@auto`; `game.cmd check sekiro`
-and `game.cmd status sekiro` show the skip. See
+As defense-in-depth, `sekiro.exe` is also on a built-in never-pin list
+(`games/GameAliases.ps1`) because pinning its startup makes it crash at the end
+of the opening movie. The list wins over `+sekiro`, `games.txt`, the launcher's
+backup pin and `@auto`; `game.cmd check sekiro` and `game.cmd status sekiro`
+show the skip. See
 [docs/sekiro-startup-pin-crash.md](docs/sekiro-startup-pin-crash.md).
 
 Folder matching is a heuristic. Some games start more slowly on one CPU or

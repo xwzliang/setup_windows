@@ -2,16 +2,18 @@
 # Shared config parser, executable discovery, and generator for games\games.txt.
 #
 # games\games.txt (gitignored; copy from games\games.example.txt) accepts:
-#   @auto                              enable automatic pinning in common game folders
-#   gtav = GTA5.exe                    alias + bare exe filename in common game folders
+#   gtav = GTA5.exe                    alias only (launch/stop; NOT CPU-pinned)
+#   +gtave = GTA5_Enhanced.exe         alias + OPT IN to startup CPU pinning
 #   elden = D:\Games\Game\elden.exe    alias + full path to exe (or folder)
 #   hades = Hades                      alias + folder name in common game folders
 #   !tool = Tool.exe                   alias + exclude from startup pinning
+#   @auto                              optional: pin all common game folders
+#                                      (off by default; can break some games)
 #   MyGame.exe / D:\Lib\*\*.exe        unnamed startup-pin rule
 #   !SomeGame.exe / !D:\Tools\*        unnamed startup-pin exclusion
 #
-# Exes in $script:PinBlockedImages (Sekiro) are never pinned, even when listed
-# explicitly or matched by @auto.
+# Exes in $script:PinBlockedImages (Sekiro) are never pinned as a safety net,
+# even when opted in with + or matched by @auto.
 #
 # Auto-generated outputs (gitignored) under games\generated\:
 #   program_aliases.json               resolved alias profiles
@@ -466,6 +468,85 @@ function Write-TextAtomic {
     }
 }
 
+function Expand-AliasPattern([string]$pattern, $aliases) {
+    $key = $pattern.Trim().ToLowerInvariant()
+    if ($aliases -and $aliases.ContainsKey($key)) {
+        $entry = $aliases[$key]
+        if ($entry.exe) {
+            if ($entry.exe -match '[\\/]' -and $entry.gameDir) { return (Join-Path $entry.gameDir $entry.exe) }
+            return $entry.exe
+        }
+    }
+    return $pattern
+}
+
+function Read-PinRules {
+    param(
+        [string]$RuleFile,
+        $Aliases
+    )
+    $rules = @{ Auto = $false; Include = @(); Exclude = @(); MissingConfig = $false }
+    if (-not $RuleFile -or -not (Test-Path -LiteralPath $RuleFile -PathType Leaf)) { return $rules }
+    foreach ($line in [IO.File]::ReadAllLines($RuleFile)) {
+        $text = $line.Trim().Replace('/', '\')
+        if (!$text -or $text.StartsWith('#') -or $text.StartsWith(';')) { continue }
+        if ($text -eq '@auto') { $rules.Auto = $true; continue }
+        if ($text -match '^([+!]?[^=]+?)\s*=\s*(.+)$') {
+            $rawAlias = $Matches[1].Trim()
+            $rawVal = $Matches[2].Trim().Trim('"').Trim("'")
+            $mode = 'none'
+            if ($rawAlias.StartsWith('!')) {
+                $mode = 'exclude'
+                $rawAlias = $rawAlias.Substring(1).Trim()
+            } elseif ($rawAlias.StartsWith('+')) {
+                $mode = 'include'
+                $rawAlias = $rawAlias.Substring(1).Trim()
+            }
+            if ($mode -eq 'none') { continue }
+            $aliasKey = $rawAlias.ToLowerInvariant()
+            $pattern = Expand-AliasPattern $aliasKey $Aliases
+            if ($pattern -eq $aliasKey) {
+                $pattern = $rawVal
+            }
+            if ($mode -eq 'exclude') { $rules.Exclude += $pattern } else { $rules.Include += $pattern }
+            continue
+        }
+        if ($text.StartsWith('!')) { $rules.Exclude += (Expand-AliasPattern $text.Substring(1).Trim() $Aliases) }
+        else { $rules.Include += (Expand-AliasPattern $text $Aliases) }
+    }
+    return $rules
+}
+
+function Get-StartupPinRule {
+    param(
+        $Rules,
+        [Parameter(Mandatory)][string]$ImagePath
+    )
+    $image = $ImagePath.Replace('/', '\')
+    $name = [IO.Path]::GetFileName($image)
+    if (Test-StartupPinBlocked $name) { return 'skip: startup pin breaks this game' }
+    if (-not $Rules) { return 'skip: no matching rule' }
+    foreach ($pattern in $Rules.Exclude) {
+        if ($name -like $pattern -or $image -like $pattern) { return "skip: !$pattern" }
+    }
+    foreach ($pattern in $Rules.Include) {
+        if ($name -like $pattern -or $image -like $pattern) { return "pin: $pattern" }
+    }
+    if (!$Rules.Auto -or $name -notlike '*.exe') { return 'skip: no matching rule' }
+
+    # Match the running image, including custom Steam drives and UNC libraries.
+    # Never crawl game folders or open manifests on network shares.
+    if ($image -notmatch '\\(steamapps\\common|Epic Games|GOG Games|XboxGames|EA Games|Origin Games|Ubisoft Game Launcher\\games)\\[^\\]+\\' -and
+        $image -notmatch '^[a-z]:\\Games\\') { return 'skip: outside recognized libraries' }
+
+    if ($image -match $script:SkipDirPattern -or
+        $name -match $script:HelperPattern -or
+        $name -ieq 'PlayGTAV.exe') {
+        return 'skip: launcher, helper or installer'
+    }
+    return 'pin: automatic game folder'
+}
+
 function Read-GamesConfig {
     param(
         [string]$ConfigFile = (Get-GamesConfigFile),
@@ -490,12 +571,15 @@ function Read-GamesConfig {
         if (-not $text -or $text.StartsWith('#') -or $text.StartsWith(';')) { continue }
         if ($text -eq '@auto') { $result.Auto = $true; continue }
 
-        if ($text -match '^(!?[^=]+?)\s*=\s*(.+)$') {
+        if ($text -match '^([+!]?[^=]+?)\s*=\s*(.+)$') {
             $rawAlias = $Matches[1].Trim()
             $rawValue = $Matches[2].Trim()
-            $excluded = $false
+            $pinMode = 'none'
             if ($rawAlias.StartsWith('!')) {
-                $excluded = $true
+                $pinMode = 'exclude'
+                $rawAlias = $rawAlias.Substring(1).Trim()
+            } elseif ($rawAlias.StartsWith('+')) {
+                $pinMode = 'include'
                 $rawAlias = $rawAlias.Substring(1).Trim()
             }
             $aliasKey = $rawAlias.ToLowerInvariant()
@@ -515,12 +599,13 @@ function Read-GamesConfig {
                 $pattern = Join-Path $profile.gameDir '*'
             }
             if ($pattern) {
-                if ($excluded) { [void]$result.Exclude.Add($pattern) }
-                else { [void]$result.Include.Add($pattern) }
+                if ($pinMode -eq 'exclude') { [void]$result.Exclude.Add($pattern) }
+                elseif ($pinMode -eq 'include') { [void]$result.Include.Add($pattern) }
             }
             [void]$result.Entries.Add([pscustomobject]@{
                 alias    = $aliasKey
-                excluded = $excluded
+                pinMode  = $pinMode
+                excluded = ($pinMode -eq 'exclude')
                 pattern  = $pattern
                 profile  = $profile
             })

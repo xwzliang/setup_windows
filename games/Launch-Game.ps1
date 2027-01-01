@@ -166,7 +166,16 @@ if ($leftovers) { Log 'stuck leftovers found -> cleaning'; Stop-Game; Start-Slee
 
 if ($SkipLaunch) { Log 'SkipLaunch set -> done'; return }
 
-$managed = Ensure-StartupWatcher
+$pinRules = Read-PinRules -RuleFile (Get-PinnedGamesFile) -Aliases $Aliases
+$pinTarget = if ($detectedExe -and $GameDir) { Join-Path $GameDir $detectedExe } elseif ($ProcessName) { "$ProcessName.exe" } else { $GameExe }
+$pinRule = Get-StartupPinRule -Rules $pinRules -ImagePath $pinTarget
+$shouldPin = $pinRule -like 'pin:*'
+$managed = $false
+if ($shouldPin) {
+    $managed = Ensure-StartupWatcher
+} else {
+    Log "startup pin skipped for $ProcessName ($pinRule)"
+}
 
 Backup-State
 
@@ -178,11 +187,11 @@ try {
     exit 1
 }
 
-# Let the installed watcher own affinity and respect its exclusions. Only
-# use the launcher's backup pin if the watcher could not be started.
+# Only pin games that are opted in (and not blocked). Let the installed watcher
+# own affinity when running; fall back to the launcher's pin only if unavailable.
 $pinned = $false
 $pinDeadline = (Get-Date).AddSeconds(30)
-while (!$managed -and (Get-Date) -lt $pinDeadline) {
+while ($shouldPin -and !$managed -and (Get-Date) -lt $pinDeadline) {
     $g = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($g) {
         if (Test-StartupPinBlocked $ProcessName) {
@@ -204,7 +213,7 @@ while (!$managed -and (Get-Date) -lt $pinDeadline) {
     }
     Start-Sleep -Milliseconds 60
 }
-if ($managed) { Log 'startup watcher managing affinity' }
+if ($shouldPin -and $managed) { Log 'startup watcher managing affinity' }
 
 $p = Wait-GameWindow $WindowTimeoutSec
 if ($p) {

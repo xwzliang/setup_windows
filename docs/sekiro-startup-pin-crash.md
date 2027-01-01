@@ -130,6 +130,14 @@ Note: a fullscreen game window is black in GDI captures (`ImageGrab`,
 - `games/games.txt` can keep `sekiro = sekiro.exe`; the block list wins over
   it. To pin a blocked game again, remove it from `$script:PinBlockedImages`.
 
+- **Permanent fix (opt-in pinning):** Startup pinning is now **opt-in** via
+  `+alias = exe` in `games/games.txt`, and `@auto` is commented out in
+  `games/games.example.txt`. Plain `alias = exe` entries only configure
+  launching/stopping and never trigger the watcher or backup pin, preventing
+  the same class of bug on future games (e.g. Elden Ring, Dark Souls, etc.).
+  `$script:PinBlockedImages = @('sekiro.exe')` remains as defense-in-depth in
+  case someone explicitly opts in with `+sekiro` or enables `@auto`.
+
 ## Verification
 
 ```text

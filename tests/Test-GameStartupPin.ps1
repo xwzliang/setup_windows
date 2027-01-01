@@ -111,17 +111,18 @@ public class Sleeper {
     if ($parsedAliases['exepath'].exe -ne 'SampleGame.exe' -or $parsedAliases['exepath'].gameDir -ne $library) { throw 'Bad exe path alias' }
     if ($parsedAliases['obj'].exe -ne 'SampleGame.exe') { throw "Expected SampleGame.exe (skipping SampleLauncher.exe), got $($parsedAliases['obj'].exe)" }
 
-    # Test single-file config parsing, common folder lookup, and auto-generation.
+    # Test single-file config parsing, common folder lookup, opt-in pinning, and auto-generation.
     $singleCfg = Join-Path $root 'games.txt'
     $singleGen = Join-Path $root 'single-gen'
     Set-Content -LiteralPath $singleCfg -Value @(
-        '@auto'
         'sample = SampleGame.exe'
+        '+pinned = SampleGame.exe'
         "direct = $game"
         'folder = Test Game'
         '!ignored = SampleLauncher.exe'
-        'gtav = C:\Games\Grand Theft Auto V\GTA5.exe'
-        'gtave = C:\Games\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+        '+gtav = C:\Games\Grand Theft Auto V\GTA5.exe'
+        '+gtave = C:\Games\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+        'plain = C:\Games\Plain\PlainGame.exe'
     )
     if (-not (Sync-GameConfig -ConfigFile $singleCfg -GeneratedDir $singleGen -SearchRoots @($root) -Force)) {
         throw 'Sync-GameConfig did not generate outputs'
@@ -141,14 +142,20 @@ public class Sleeper {
     if ($genAliases['folder'].gameDir -ne $library -or $genAliases['folder'].exe -ne 'SampleGame.exe') {
         throw 'Bad folder-name entry in games.txt'
     }
+    if ($genAliases['plain'].exe -ne 'PlainGame.exe') {
+        throw 'Bad plain alias entry in games.txt'
+    }
     if ($genAliases['gtave'].windowClass -ne 'sgaWindow') {
         throw "Expected known-game default windowClass for gtave, got '$($genAliases['gtave'].windowClass)'"
     }
     $genPinText = Get-Content -LiteralPath $genPinnedFile -Raw
-    if ($genPinText -notmatch '(?m)^@auto\r?$' -or $genPinText -notmatch '(?m)^SampleGame\.exe\r?$' -or $genPinText -notmatch '(?m)^!SampleLauncher\.exe\r?$') {
+    if ($genPinText -match '(?m)^@auto\r?$' -or $genPinText -match 'PlainGame\.exe') {
+        throw "Plain aliases must not be pinned by default:`n$genPinText"
+    }
+    if ($genPinText -notmatch '(?m)^SampleGame\.exe\r?$' -or $genPinText -notmatch '(?m)^!SampleLauncher\.exe\r?$') {
         throw "Unexpected generated pinned_games.txt:`n$genPinText"
     }
-    Write-Host 'Passed single config parsing, common folder discovery and auto-generation'
+    Write-Host 'Passed single config parsing, common folder discovery and opt-in auto-generation'
 
     $env:PSExecutionPolicyPreference = 'Restricted'
     Set-Content -LiteralPath $config -Value '@auto','Known.exe','D:\Custom\*\Game*.exe','!Ignore*.exe'
@@ -183,13 +190,15 @@ public class Sleeper {
     if ($LASTEXITCODE -or $gtavCheck -notlike 'pin: GTA5.exe -- * (alias: gtav)') { throw "Bad gtav alias check: $gtavCheck" }
     $gtaveCheck = & $cmd check GTAVE -ConfigFile $config -GeneratedDir $singleGen
     if ($LASTEXITCODE -or $gtaveCheck -notlike 'skip: !GTA5_Enhanced.exe -- * (alias: gtave)') { throw "Bad gtave alias exclusion: $gtaveCheck" }
-    Set-Content -LiteralPath $config -Value 'sample = SampleGame.exe','!ignored = SampleLauncher.exe'
+    Set-Content -LiteralPath $config -Value 'plain = PlainGame.exe','+sample = SampleGame.exe','!ignored = SampleLauncher.exe'
+    $plainCheck = & $cmd check plain -ConfigFile $config -GeneratedDir $singleGen
+    if ($LASTEXITCODE -or $plainCheck -notlike 'skip: no matching rule -- *PlainGame.exe (alias: plain)') { throw "Plain alias should not be pinned: $plainCheck" }
     $inlineCheck = & $cmd check sample -ConfigFile $config -GeneratedDir $singleGen
-    if ($LASTEXITCODE -or $inlineCheck -notlike 'pin: SampleGame.exe -- * (alias: sample)') { throw "Bad inline alias check: $inlineCheck" }
+    if ($LASTEXITCODE -or $inlineCheck -notlike 'pin: SampleGame.exe -- * (alias: sample)') { throw "Bad opt-in alias check: $inlineCheck" }
     $inlineExcl = & $cmd check ignored -ConfigFile $config -GeneratedDir $singleGen
     if ($LASTEXITCODE -or $inlineExcl -notlike 'skip: !SampleLauncher.exe -- * (alias: ignored)') { throw "Bad inline alias exclusion: $inlineExcl" }
-    # Games broken by the startup pin stay skipped even when listed explicitly.
-    Set-Content -LiteralPath $config -Value 'sekiro.exe'
+    # Games broken by the startup pin stay skipped even when opted in with +.
+    Set-Content -LiteralPath $config -Value '+sekiro = sekiro.exe'
     $blockedCheck = & $cmd check 'C:\Games\Sekiro Shadows Die Twice\sekiro.exe' -ConfigFile $config -GeneratedDir $singleGen
     if ($LASTEXITCODE -or $blockedCheck -notlike 'skip: startup pin breaks this game -- *sekiro.exe') { throw "Bad startup-pin block check: $blockedCheck" }
     if (-not (Test-StartupPinBlocked 'sekiro') -or -not (Test-StartupPinBlocked 'C:\Games\Sekiro Shadows Die Twice\SEKIRO.EXE') -or (Test-StartupPinBlocked 'SampleGame.exe')) {

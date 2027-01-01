@@ -6,23 +6,32 @@
 #   (drive-root Games, Steam, Epic, GOG, XboxGames, EA, Origin, Ubisoft).
 #   Folder paths and folder names are also accepted.
 #
-# @auto enables automatic startup-pinning for common game folders.
-# Comment it out to pin only the games listed here.
-# Prefix an alias with ! to exclude it from automatic pinning.
-# Bare patterns (without =) are also allowed for wildcard pin/exclude rules.
+# Plain "alias = exe" entries are for launching/stopping only and are NOT
+# CPU-pinned during startup. Startup pinning is opt-in because forcing some
+# games onto one CPU during init can shrink their worker pool or crash them
+# (for example Sekiro).
+#
+# Prefix an alias with + to OPT IN to the single-CPU startup-pin workaround
+# (only for games known to hang during startup, such as GTA V Enhanced).
+# Prefix with ! to force-exclude an alias or pattern (wins over @auto).
+# Bare patterns (without =) are also allowed for explicit pin/exclude rules.
+#
+# Optional: uncomment @auto to pin ALL games in common game folders
+# (not recommended; leave commented out unless you really want blanket pinning).
+# @auto
 #
 # Changes regenerate games\generated\program_aliases.json and
 # games\generated\pinned_games.txt automatically when game.cmd runs
 # (or force a refresh with: game.cmd sync).
 #
 # Examples:
-#   gtav = GTA5.exe
-#   gtave = GTA5_Enhanced.exe
+#   +gtav = GTA5.exe
+#   +gtave = GTA5_Enhanced.exe
+#   sekiro = sekiro.exe
 #   elden = D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe
 #   hades = Hades
 #   !mytool = C:\Games\My Tools\Tool.exe
 #   !D:\Games\My Tools\*
 
-@auto
-gtav = GTA5.exe
-gtave = GTA5_Enhanced.exe
++gtav = GTA5.exe
++gtave = GTA5_Enhanced.exe

@@ -433,10 +433,15 @@ function Invoke-Install {
         return 1
     }
 
-    # 1) regenerate derived files and install startup-pin watcher
+    # 1) regenerate derived files and install startup-pin watcher if this game opts in
     $null = Sync-GameConfig -ConfigFile $ConfigFile -GeneratedDir $GeneratedDir -Force
-    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $PinScript -Action install
-    if ($LASTEXITCODE -ne 0) { Write-Host 'Installing the startup-pin watcher failed.'; return 1 }
+    $pinState = Get-PinnedRuleState
+    if ($pinState -eq 'included') {
+        & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $PinScript -Action install
+        if ($LASTEXITCODE -ne 0) { Write-Host 'Installing the startup-pin watcher failed.'; return 1 }
+    } else {
+        Write-Host "Startup pin skipped for $GameKey ($pinState). Prefix with + in $ConfigFile only if this game hangs on startup."
+    }
 
     # 2) centring watcher at logon + desktop launcher
     $old = @(Stop-CenterWatcher)
@@ -510,7 +515,7 @@ function Invoke-Status {
         'excluded' { Write-Host "Startup pin: $PinnedGame ($GameKey) is excluded (! prefix in $ConfigFile)" }
         'blocked'  { Write-Host "Startup pin: $PinnedGame ($GameKey) is skipped (startup pin breaks this game)" }
         default    {
-            if ($PinnedGame) { Write-Host "Startup pin: $PinnedGame ($GameKey) is covered only by @auto if in a recognized game folder" }
+            if ($PinnedGame) { Write-Host "Startup pin: $PinnedGame ($GameKey) is not pinned (opt in with +$GameKey = ... in $ConfigFile)" }
             else { Write-Host "Startup pin: executable not detected yet for $GameKey" }
         }
     }

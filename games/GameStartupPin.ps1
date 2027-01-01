@@ -57,23 +57,11 @@ function Read-Aliases {
     return (Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync)
 }
 
-function Expand-AliasPattern([string]$pattern, $aliases) {
-    $key = $pattern.Trim().ToLowerInvariant()
-    if ($aliases.ContainsKey($key)) {
-        $entry = $aliases[$key]
-        if ($entry.exe) {
-            if ($entry.exe -match '[\\/]' -and $entry.gameDir) { return (Join-Path $entry.gameDir $entry.exe) }
-            return $entry.exe
-        }
-    }
-    return $pattern
-}
-
 function Read-Rules([switch]$AllowMissingDefault) {
     if ($UsingDefaultConfig) {
         if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
             if ($AllowMissingDefault) {
-                return @{ Auto = $true; Include = @(); Exclude = @(); MissingConfig = $true }
+                return @{ Auto = $false; Include = @(); Exclude = @(); MissingConfig = $true }
             }
             throw "Missing config file: $ConfigFile. Copy $ExampleConfigFile to $ConfigFile and edit it."
         }
@@ -84,54 +72,11 @@ function Read-Rules([switch]$AllowMissingDefault) {
         $aliases = Read-ProgramAliases -AliasFile $AliasFile -GeneratedDir $GeneratedDir -NoSync
         $ruleSource = $ConfigFile
     }
-
-    $rules = @{ Auto = $false; Include = @(); Exclude = @(); MissingConfig = $false }
-    if (-not (Test-Path -LiteralPath $ruleSource -PathType Leaf)) { return $rules }
-    foreach ($line in [IO.File]::ReadAllLines($ruleSource)) {
-        $text = $line.Trim().Replace('/', '\')
-        if (!$text -or $text.StartsWith('#') -or $text.StartsWith(';')) { continue }
-        if ($text -eq '@auto') { $rules.Auto = $true; continue }
-        if ($text -match '^(!?[^=]+?)\s*=\s*(.+)$') {
-            $rawAlias = $Matches[1].Trim()
-            $rawVal = $Matches[2].Trim().Trim('"').Trim("'")
-            $excluded = $rawAlias.StartsWith('!')
-            $aliasKey = $(if ($excluded) { $rawAlias.Substring(1).Trim() } else { $rawAlias }).ToLowerInvariant()
-            $pattern = Expand-AliasPattern $aliasKey $aliases
-            if ($pattern -eq $aliasKey) {
-                $pattern = if ($rawVal -match '[\\/]') { $rawVal } else { $rawVal }
-            }
-            if ($excluded) { $rules.Exclude += $pattern } else { $rules.Include += $pattern }
-            continue
-        }
-        if ($text.StartsWith('!')) { $rules.Exclude += (Expand-AliasPattern $text.Substring(1).Trim() $aliases) }
-        else { $rules.Include += (Expand-AliasPattern $text $aliases) }
-    }
-    return $rules
+    return (Read-PinRules -RuleFile $ruleSource -Aliases $aliases)
 }
 
 function Get-GameRule($rules, [string]$image) {
-    $image = $image.Replace('/', '\')
-    $name = [IO.Path]::GetFileName($image)
-    if (Test-StartupPinBlocked $name) { return 'skip: startup pin breaks this game' }
-    foreach ($pattern in $rules.Exclude) {
-        if ($name -like $pattern -or $image -like $pattern) { return "skip: !$pattern" }
-    }
-    foreach ($pattern in $rules.Include) {
-        if ($name -like $pattern -or $image -like $pattern) { return "pin: $pattern" }
-    }
-    if (!$rules.Auto -or $name -notlike '*.exe') { return 'skip: no matching rule' }
-
-    # Match the running image, including custom Steam drives and UNC libraries.
-    # Never crawl game folders or open manifests on network shares.
-    if ($image -notmatch '\\(steamapps\\common|Epic Games|GOG Games|XboxGames|EA Games|Origin Games|Ubisoft Game Launcher\\games)\\[^\\]+\\' -and
-        $image -notmatch '^[a-z]:\\Games\\') { return 'skip: outside recognized libraries' }
-
-    if ($image -match '\\(Steamworks Shared|Steam Controller Configs|_?CommonRedist|Redist|Prereqs?|EasyAntiCheat[^\\]*|BattlEye|Engine\\Extras|Epic Games\\Launcher|Epic Online Services|Support|Tools|__?Installer|Installers?)\\' -or
-        $name -match 'launcher|bootstrap|crash(Handler|Report|Pad|Sender)|reporter|helper|webview|updater|patcher|anticheat|battleye|unins|redist|prereq|setup|install|overlay|benchmark|dedicatedserver|_BE\.exe$|^start_protected_game' -or
-        $name -match '^(steam|steamservice|steamwebhelper|GalaxyClient|EADesktop|UbisoftConnect|PlayGTAV|cmd|powershell|pwsh|conhost|wscript|cscript)\.exe$') {
-        return 'skip: launcher, helper or installer'
-    }
-    return 'pin: automatic game folder'
+    return (Get-StartupPinRule -Rules $rules -ImagePath $image)
 }
 
 function Get-WatcherProcesses {
