@@ -122,6 +122,91 @@ function Get-CommonGameRoots {
     return @($roots)
 }
 
+function Test-CommonGamePath {
+    param(
+        [Parameter(Mandatory)][string]$ImagePath,
+        [string[]]$SearchRoots
+    )
+    $normalized = $ImagePath.Trim().Replace('/', '\')
+    $name = [IO.Path]::GetFileName($normalized)
+    if ($name -notlike '*.exe') { return $false }
+
+    $inRoot = $false
+    if ($SearchRoots) {
+        foreach ($root in $SearchRoots) {
+            if (-not $root) { continue }
+            $prefix = $root.Trim().Replace('/', '\').TrimEnd('\') + '\'
+            if ($normalized.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $inRoot = $true
+                break
+            }
+        }
+    } else {
+        if ($normalized -match '\\(steamapps\\common|Epic Games|GOG Games|XboxGames|EA Games|Origin Games|Ubisoft Game Launcher\\games)\\[^\\]+\\' -or
+            $normalized -match '^[a-z]:\\Games\\') {
+            $inRoot = $true
+        } else {
+            foreach ($root in @(Get-CommonGameRoots)) {
+                $prefix = $root.TrimEnd('\') + '\'
+                if ($normalized.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    $inRoot = $true
+                    break
+                }
+            }
+        }
+    }
+    if (-not $inRoot) { return $false }
+
+    if ($normalized -match $script:SkipDirPattern) { return $false }
+    if ($name -match $script:HelperPattern -or $name -ieq 'PlayGTAV.exe') { return $false }
+    return $true
+}
+
+function Find-RunningCommonGames {
+    param(
+        [string[]]$SearchRoots,
+        [int]$SessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    )
+    $groups = @{}
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+        if ($p.Id -eq $PID) { continue }
+        try {
+            if ($p.SessionId -ne $SessionId) { continue }
+            $exePath = $p.Path
+            if (-not $exePath) { continue }
+        } catch {
+            continue
+        }
+        if (-not (Test-CommonGamePath -ImagePath $exePath -SearchRoots $SearchRoots)) { continue }
+
+        $key = $exePath.ToLowerInvariant()
+        if (-not $groups.ContainsKey($key)) {
+            $dir = Split-Path $exePath -Parent
+            $display = if ($dir) { Split-Path $dir -Leaf } else { $p.ProcessName }
+            if (-not $display) { $display = $p.ProcessName }
+            $groups[$key] = @{
+                path        = $exePath
+                processName = $p.ProcessName
+                displayName = $display
+                processes   = [Collections.Generic.List[Diagnostics.Process]]::new()
+            }
+        }
+        [void]$groups[$key].processes.Add($p)
+    }
+
+    $results = [Collections.Generic.List[object]]::new()
+    foreach ($key in ($groups.Keys | Sort-Object)) {
+        $g = $groups[$key]
+        [void]$results.Add([pscustomobject]@{
+            path        = $g.path
+            processName = $g.processName
+            displayName = $g.displayName
+            processes   = @($g.processes)
+        })
+    }
+    return @($results)
+}
+
 function Find-GameExeInCommonFolders {
     param(
         [Parameter(Mandatory)][string]$ExeName,

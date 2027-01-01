@@ -15,7 +15,7 @@ pinned_games.txt) are refreshed automatically when game.cmd runs.
 Actions:
   start / launch  snapshots state (when configured) and launches via Launch-Game.ps1
   stop / close    closes the running game gracefully, then force-stops if still open
-                  (omit alias to close the sole running configured game)
+                  (omit alias to search games.txt first, then common game folders)
   kill            force-stops the running game immediately
   list            lists configured aliases, resolved paths, and whether found
   sync            regenerates games\generated\ from games\games.txt
@@ -38,6 +38,7 @@ param(
     [string]$PinnedGame,
     [string]$ConfigFile,
     [string]$GeneratedDir,
+    [string[]]$SearchRoots,
     [ValidateSet('install', 'start')]
     [string]$DefaultAction = 'install'
 )
@@ -140,9 +141,108 @@ if ($ActionKey -eq 'list') {
     exit 0
 }
 
-if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
-    Show-MissingConfigHint
-    exit 1
+function Test-AccessDeniedError($errRecord) {
+    if (-not $errRecord -or -not $errRecord.Exception) { return $false }
+    $ex = $errRecord.Exception
+    while ($ex) {
+        if ($ex -is [ComponentModel.Win32Exception] -and $ex.NativeErrorCode -eq 5) { return $true }
+        if ($ex.Message -match '(?i)access is denied') { return $true }
+        $ex = $ex.InnerException
+    }
+    return $false
+}
+
+function Stop-TargetProcesses {
+    param(
+        [string]$Label,
+        [Diagnostics.Process[]]$Processes,
+        [switch]$Force
+    )
+    if (-not $Processes -or -not $Processes.Count) {
+        Write-Host "$Label is not running."
+        return 0
+    }
+
+    $targetIds = @($Processes | ForEach-Object { $_.Id } | Select-Object -Unique)
+    $remaining = @($Processes)
+    $denied = [Collections.Generic.List[int]]::new()
+
+    if (-not $Force) {
+        foreach ($p in $remaining) {
+            try {
+                if ($p.MainWindowHandle -ne 0) {
+                    $null = $p.CloseMainWindow()
+                }
+            } catch {
+                if (Test-AccessDeniedError $_) { [void]$denied.Add($p.Id) }
+            }
+        }
+        $deadline = (Get-Date).AddSeconds(3)
+        while ((Get-Date) -lt $deadline) {
+            $still = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
+            if (-not $still.Count) {
+                Write-Host "Closed $Label (pid $($targetIds -join ', '))."
+                return 0
+            }
+            Start-Sleep -Milliseconds 200
+        }
+        $remaining = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
+    }
+
+    $needElevation = [Collections.Generic.List[int]]::new()
+    foreach ($p in $remaining) {
+        try {
+            Stop-Process -Id $p.Id -Force -ErrorAction Stop
+        } catch {
+            if (Test-AccessDeniedError $_) {
+                [void]$needElevation.Add($p.Id)
+            } else {
+                $stillUp = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+                if ($stillUp) {
+                    Write-Host "Failed to stop $Label pid $($p.Id): $($_.Exception.Message)"
+                    return 1
+                }
+            }
+        }
+    }
+
+    foreach ($id in $denied) {
+        if (-not $needElevation.Contains($id) -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+            [void]$needElevation.Add($id)
+        }
+    }
+
+    if ($needElevation.Count -gt 0) {
+        $idList = ($needElevation | Select-Object -Unique) -join ','
+        Write-Host "$Label (pid $idList) is running elevated; requesting administrator approval to close it."
+        $cmd = "Stop-Process -Id $idList -Force -ErrorAction SilentlyContinue"
+        try {
+            $elev = Start-Process -FilePath "$PSHOME\powershell.exe" `
+                -ArgumentList "-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -Command `"$cmd`"" `
+                -WorkingDirectory $PSHOME -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+            if ($elev.ExitCode -ne 0) {
+                Write-Host "Elevated stop failed (exit $($elev.ExitCode))."
+                return 1
+            }
+        } catch [ComponentModel.Win32Exception] {
+            if ($_.Exception.NativeErrorCode -eq 1223) {
+                Write-Host 'Administrator approval was canceled.'
+                return 1
+            }
+            throw
+        }
+    }
+
+    Start-Sleep -Milliseconds 300
+    $left = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
+    if ($left.Count -gt 0) {
+        Write-Host "Could not close $Label; still running pid(s): $(($left.Id) -join ', ')."
+        return 1
+    }
+
+    $verb = if ($Force) { 'Force-stopped' } else { 'Closed' }
+    Write-Host "$verb $Label (pid $($targetIds -join ', '))."
+    return 0
 }
 
 function Get-AliasProcesses($profile) {
@@ -163,25 +263,54 @@ function Get-AliasProcesses($profile) {
     return @($procs)
 }
 
-if ($Game) {
-    $GameKey = $Game.Trim().ToLowerInvariant()
-} elseif ($ActionKey -in 'stop', 'close', 'kill' -and -not $Target) {
+if ($ActionKey -in 'stop', 'close', 'kill' -and -not $Game -and -not $Target) {
+    # 1) Search configured aliases from games.txt first.
     $runningAliases = @()
     foreach ($k in ($Aliases.Keys | Sort-Object)) {
         if (@(Get-AliasProcesses $Aliases[$k]).Count -gt 0) {
             $runningAliases += $k
         }
     }
-    if ($runningAliases.Count -eq 0) {
-        Write-Host 'No configured games are currently running.'
-        exit 0
-    }
     if ($runningAliases.Count -gt 1) {
         Write-Host "Multiple configured games are running: $($runningAliases -join ', ')"
         Write-Host "Specify which one to close: game.cmd $ActionKey <alias>"
         exit 1
     }
-    $GameKey = $runningAliases[0]
+    if ($runningAliases.Count -eq 1) {
+        $aliasKey = $runningAliases[0]
+        $aliasProfile = $Aliases[$aliasKey]
+        $label = "$($aliasProfile.displayName) ($aliasKey)"
+        exit (Stop-TargetProcesses -Label $label -Processes (Get-AliasProcesses $aliasProfile) -Force:($ActionKey -eq 'kill'))
+    }
+
+    # 2) Fall back to scanning running processes inside common game folders.
+    $commonMatches = @(Find-RunningCommonGames -SearchRoots $SearchRoots)
+    if ($commonMatches.Count -eq 0) {
+        Write-Host 'No running games found in config or common game folders.'
+        exit 0
+    }
+    if ($commonMatches.Count -gt 1) {
+        Write-Host 'Multiple games are running in common game folders:'
+        foreach ($m in $commonMatches) {
+            $pids = ($m.processes | ForEach-Object { $_.Id }) -join ', '
+            Write-Host "  $($m.processName) -- $($m.path) (pid $pids)"
+        }
+        Write-Host "Add an alias in $ConfigFile and run: game.cmd $ActionKey <alias>"
+        exit 1
+    }
+    $hit = $commonMatches[0]
+    $label = "$($hit.displayName) ($($hit.processName))"
+    Write-Host "Found running game in common folder: $($hit.path)"
+    exit (Stop-TargetProcesses -Label $label -Processes $hit.processes -Force:($ActionKey -eq 'kill'))
+}
+
+if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) {
+    Show-MissingConfigHint
+    exit 1
+}
+
+if ($Game) {
+    $GameKey = $Game.Trim().ToLowerInvariant()
 } elseif ($ActionKey -in $ValidActions) {
     if ($Target -and $Aliases.ContainsKey($Target.Trim().ToLowerInvariant())) {
         $GameKey = $Target.Trim().ToLowerInvariant()
@@ -399,104 +528,9 @@ function Invoke-Start {
     return $LASTEXITCODE
 }
 
-function Test-AccessDeniedError($errRecord) {
-    if (-not $errRecord -or -not $errRecord.Exception) { return $false }
-    $ex = $errRecord.Exception
-    while ($ex) {
-        if ($ex -is [ComponentModel.Win32Exception] -and $ex.NativeErrorCode -eq 5) { return $true }
-        if ($ex.Message -match '(?i)access is denied') { return $true }
-        $ex = $ex.InnerException
-    }
-    return $false
-}
-
 function Invoke-Stop([switch]$Force) {
     $procs = @(Get-AliasProcesses $Profile)
-    if (-not $procs.Count) {
-        Write-Host "$DisplayName ($GameKey) is not running."
-        return 0
-    }
-
-    $targetIds = @($procs | ForEach-Object { $_.Id })
-    $remaining = @($procs)
-    $denied = [Collections.Generic.List[int]]::new()
-
-    if (-not $Force) {
-        foreach ($p in $remaining) {
-            try {
-                if ($p.MainWindowHandle -ne 0) {
-                    $null = $p.CloseMainWindow()
-                }
-            } catch {
-                if (Test-AccessDeniedError $_) { [void]$denied.Add($p.Id) }
-            }
-        }
-        $deadline = (Get-Date).AddSeconds(3)
-        while ((Get-Date) -lt $deadline) {
-            $still = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
-            if (-not $still.Count) {
-                Write-Host "Closed $DisplayName ($GameKey) (pid $($targetIds -join ', '))."
-                return 0
-            }
-            Start-Sleep -Milliseconds 200
-        }
-        $remaining = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
-    }
-
-    $needElevation = [Collections.Generic.List[int]]::new()
-    foreach ($p in $remaining) {
-        try {
-            Stop-Process -Id $p.Id -Force -ErrorAction Stop
-        } catch {
-            if (Test-AccessDeniedError $_) {
-                [void]$needElevation.Add($p.Id)
-            } else {
-                $stillUp = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
-                if ($stillUp) {
-                    Write-Host "Failed to stop $DisplayName ($GameKey) pid $($p.Id): $($_.Exception.Message)"
-                    return 1
-                }
-            }
-        }
-    }
-
-    foreach ($id in $denied) {
-        if (-not $needElevation.Contains($id) -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
-            [void]$needElevation.Add($id)
-        }
-    }
-
-    if ($needElevation.Count -gt 0) {
-        $idList = ($needElevation | Select-Object -Unique) -join ','
-        Write-Host "$DisplayName ($GameKey) (pid $idList) is running elevated; requesting administrator approval to close it."
-        $cmd = "Stop-Process -Id $idList -Force -ErrorAction SilentlyContinue"
-        try {
-            $elev = Start-Process -FilePath "$PSHOME\powershell.exe" `
-                -ArgumentList "-NoProfile -ExecutionPolicy RemoteSigned -NonInteractive -Command `"$cmd`"" `
-                -WorkingDirectory $PSHOME -Verb RunAs -WindowStyle Hidden -Wait -PassThru
-            if ($elev.ExitCode -ne 0) {
-                Write-Host "Elevated stop failed (exit $($elev.ExitCode))."
-                return 1
-            }
-        } catch [ComponentModel.Win32Exception] {
-            if ($_.Exception.NativeErrorCode -eq 1223) {
-                Write-Host 'Administrator approval was canceled.'
-                return 1
-            }
-            throw
-        }
-    }
-
-    Start-Sleep -Milliseconds 300
-    $left = @($targetIds | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })
-    if ($left.Count -gt 0) {
-        Write-Host "Could not close $DisplayName ($GameKey); still running pid(s): $(($left.Id) -join ', ')."
-        return 1
-    }
-
-    $verb = if ($Force) { 'Force-stopped' } else { 'Closed' }
-    Write-Host "$verb $DisplayName ($GameKey) (pid $($targetIds -join ', '))."
-    return 0
+    return (Stop-TargetProcesses -Label "$DisplayName ($GameKey)" -Processes $procs -Force:$Force)
 }
 
 switch ($ActionKey) {

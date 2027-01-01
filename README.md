@@ -232,8 +232,10 @@ display mode is broken), run `.\game.cmd stop <alias>` or
 `.\game.cmd close <alias>` (`.\setup.cmd run game stop <alias> -Apply`).
 `stop`/`close` asks the game window to close cleanly first and force-stops it
 after 3 seconds if it is still running; `.\game.cmd kill <alias>` force-stops
-immediately. Omitting the alias closes the sole running configured game. If the
-game is running elevated, `stop` requests administrator approval via UAC.
+immediately. Omitting the alias searches `games/games.txt` first and then
+falls back to running game executables in common game folders (skipping
+launchers and helpers). If the game is running elevated, `stop` requests
+administrator approval via UAC.
 
 ## Games that hang during startup
 

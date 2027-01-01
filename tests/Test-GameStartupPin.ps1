@@ -251,9 +251,58 @@ public class Sleeper {
     if (-not $stopSleeper2.WaitForExit(5000)) { throw 'Sleeper did not exit after stop' }
     $stopAgain = & $cmd stop sleeper -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen
     if ($LASTEXITCODE -ne 0 -or $stopAgain -notmatch 'not running') { throw "game.cmd stop sleeper (not running) failed ($LASTEXITCODE): $stopAgain" }
-    $stopNone = & $cmd close -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen
-    if ($LASTEXITCODE -ne 0 -or $stopNone -notmatch 'No configured games') { throw "game.cmd close (none running) failed ($LASTEXITCODE): $stopNone" }
-    Write-Host 'Passed game.cmd stop/close/kill checks'
+    $stopNone = & $cmd close -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen -SearchRoots @($root)
+    if ($LASTEXITCODE -ne 0 -or $stopNone -notmatch 'No running games') { throw "game.cmd close (none running) failed ($LASTEXITCODE): $stopNone" }
+
+    # Common game folder fallback (no alias in config, helper ignored, missing config ok).
+    $emptyCfg = Join-Path $root 'empty_games.txt'
+    $emptyGen = Join-Path $root 'empty_gen'
+    Set-Content -LiteralPath $emptyCfg -Value '# empty' -Encoding UTF8
+    $ignoredHelper = Start-Sleeper $helper
+    $commonGame = Start-Sleeper $game
+    try {
+        $stopCommon = (& $cmd kill -ConfigFile $emptyCfg -GeneratedDir $emptyGen -SearchRoots @($root)) | Out-String
+        if ($LASTEXITCODE -ne 0 -or $stopCommon -notmatch 'Found running game in common folder' -or $stopCommon -notmatch 'Force-stopped') {
+            throw "game.cmd kill common-folder fallback failed ($LASTEXITCODE): $stopCommon"
+        }
+        if (-not $commonGame.WaitForExit(3000)) { throw 'Common-folder game did not exit' }
+        if ($ignoredHelper.HasExited) { throw 'Helper executable should have been ignored' }
+
+        # Config alias takes priority over common game folders.
+        $secondExe = Join-Path $library 'OtherGame.exe'
+        Copy-Item -LiteralPath $game -Destination $secondExe
+        $commonOther = Start-Sleeper $secondExe
+        $configuredOne = Start-Sleeper $game
+        try {
+            $stopPriority = (& $cmd kill -ConfigFile $stopTestCfg -GeneratedDir $stopTestGen -SearchRoots @($root)) | Out-String
+            if ($LASTEXITCODE -ne 0 -or $stopPriority -notmatch '\(sleeper\)') {
+                throw "game.cmd kill should prefer games.txt over common folders ($LASTEXITCODE): $stopPriority"
+            }
+            if (-not $configuredOne.WaitForExit(3000)) { throw 'Configured game did not exit' }
+            if ($commonOther.HasExited) { throw 'Unconfigured game should remain running when config matched' }
+        } finally {
+            if (-not $commonOther.HasExited) { $commonOther.Kill(); $commonOther.WaitForExit() }
+        }
+
+        # Multiple running games in common folders should report both and fail safely.
+        $multiA = Start-Sleeper $game
+        $multiB = Start-Sleeper $secondExe
+        try {
+            $ErrorActionPreference = 'Continue'
+            $multiOut = & $cmd stop -ConfigFile (Join-Path $root 'missing_games.txt') -GeneratedDir $emptyGen -SearchRoots @($root) 2>&1 | Out-String
+            $ErrorActionPreference = 'Stop'
+            if ($LASTEXITCODE -eq 0 -or $multiOut -notmatch 'Multiple games are running') {
+                throw "Expected multiple-games error ($LASTEXITCODE): $multiOut"
+            }
+        } finally {
+            foreach ($mp in $multiA, $multiB) {
+                if (-not $mp.HasExited) { $mp.Kill(); $mp.WaitForExit() }
+            }
+        }
+    } finally {
+        if (-not $ignoredHelper.HasExited) { $ignoredHelper.Kill(); $ignoredHelper.WaitForExit() }
+    }
+    Write-Host 'Passed game.cmd stop/close/kill and common-folder fallback checks'
 } catch {
     if (Test-Path $log) { Get-Content $log | Write-Host }
     throw
